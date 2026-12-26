@@ -87,6 +87,9 @@ test('GPU resources plateau after 100 join/rename/leave cycles', async ({
   let bot;
   try {
     await enter(page, url(game), 'Soak');
+    // Resource counts don't depend on the canvas size, and a small canvas keeps
+    // software rendering fast enough on machines without a GPU.
+    await page.setViewportSize({ width: 480, height: 270 });
     await page.keyboard.press('r');
     const stats = async () =>
       JSON.parse(await page.locator('#diagnostics').textContent());
