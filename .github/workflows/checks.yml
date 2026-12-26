@@ -30,7 +30,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - run: npm run test:e2e -- --project=${{ matrix.browser }}
+      # Headless Firefox has no WebGL without a GPU, so run every browser in a virtual display.
+      - run: xvfb-run -a npm run test:e2e -- --headed --project=${{ matrix.browser }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
