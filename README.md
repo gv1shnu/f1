@@ -2,6 +2,8 @@
 
 A multiplayer browser racing game with a procedural circuit, cockpit and chase cameras, lap timing and engine audio.
 
+**Play it:** [vishnugandarapu.in/f1](https://www.vishnugandarapu.in/f1/) (the multiplayer server is on free hosting, so it can take a minute to wake; you can practise offline meanwhile)
+
 ![Cockpit view during a practice race](docs/browser-racer.png)
 
 ## Run locally

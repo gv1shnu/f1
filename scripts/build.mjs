@@ -11,6 +11,8 @@ const result = await build({
   outdir: 'dist/assets',
   entryNames: '[name]-[hash]',
   metafile: true,
+  // Set when the page and the game server live on different hosts.
+  define: { __GAME_SERVER__: JSON.stringify(process.env.GAME_SERVER || '') },
 });
 const output = Object.entries(result.metafile.outputs);
 const js = output

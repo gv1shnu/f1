@@ -6,6 +6,9 @@ import {
   validState,
   validPeer,
 } from './protocol.js';
+// Filled in by the build; empty means the server that served this page.
+const GAME_SERVER =
+  typeof __GAME_SERVER__ === 'undefined' ? '' : __GAME_SERVER__;
 export class Network {
   constructor() {
     this.ws = null;
@@ -41,7 +44,7 @@ export class Network {
     clearTimeout(this._timer);
     this._emit('status', this._attempt ? 'Reconnecting…' : 'Connecting…');
     const ws = new WebSocket(
-      `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,
+      `${GAME_SERVER || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`}/ws`,
     );
     this.ws = ws;
     this._lastReceive = performance.now();
