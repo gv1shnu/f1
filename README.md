@@ -1,5 +1,12 @@
 # Browser Racer
 
+![JavaScript](https://img.shields.io/badge/javascript-browser%20%2B%20server-F7DF1E)
+![Three.js](https://img.shields.io/badge/three.js-3D-000000)
+![Multiplayer](https://img.shields.io/badge/multiplayer-WebSockets-8250DF)
+![Node.js](https://img.shields.io/badge/node.js-20%2B-5FA04E)
+![Docker](https://img.shields.io/badge/docker-ready-2496ED)
+![Tests](https://img.shields.io/badge/tests-Playwright-2EAD33)
+
 A multiplayer browser racing game with a procedural circuit, cockpit and chase cameras, lap timing and engine audio.
 
 **Play it:** [vishnugandarapu.in/f1](https://www.vishnugandarapu.in/f1/) (the multiplayer server is on free hosting, so it can take a minute to wake; you can practise offline meanwhile)
