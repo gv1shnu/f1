@@ -431,7 +431,7 @@ export class Track extends Circuit {
     this.lastCrowdUpdate = now;
     for (const stand of this.stands) {
       const distance = stand.group.position.distanceTo(position);
-      stand.group.visible = !this.lowPower || distance < 110;
+      stand.group.visible = !this.lowPower || distance < 85;
       stand.setDetail(distance);
       if (stand.group.visible && distance < (this.lowPower ? 50 : 140))
         stand.update(now / 1000);

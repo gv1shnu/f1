@@ -36,10 +36,12 @@ export async function loadDriver(loader, mesh, lowPower) {
     const { scene } = await loader.loadAsync(root + (lowPower ? 'formula-lod1.glb' : 'formula-lod0.glb'));
     const fallbackParts = [...mesh.children];
     const hidden = [], paint = [];
+    let screen;
     scene.updateMatrixWorld(true);
     scene.traverse(o => {
       if (!o.isMesh) return;
       const name = o.material.name || '';
+      if (name === 'display') screen = o;
       const bounds = new THREE.Box3().setFromObject(o);
       if (name.startsWith('helmet') || name.startsWith('visor') ||
           (name === 'paint_accent_body' && bounds.max.x - bounds.min.x < .4)) hidden.push(o);
@@ -58,7 +60,7 @@ export async function loadDriver(loader, mesh, lowPower) {
     });
     const front = ['wheel_FL','wheel_FR'].map(n => scene.getObjectByName(n)).filter(Boolean);
     const steering = scene.getObjectByName('steering_wheel');
-    mesh.userData.realCar = { scene, hidden, paint, front, steering, wheelYaw: front.map(w => w.rotation.y), steerZ: steering?.rotation.z || 0 };
+    mesh.userData.realCar = { scene, hidden, paint, front, steering, wheelYaw: front.map(w => w.rotation.y), steerZ: steering?.rotation.z || 0, screen };
     fallbackParts.forEach(o => o.visible = false);
     mesh.add(scene);
     assetState.car = true;
@@ -69,7 +71,7 @@ export async function loadTrees(loader, track, lowPower) {
     const { scene } = await loader.loadAsync(root + 'pine.glb');
     scene.updateMatrixWorld(true);
     const dummy = new THREE.Object3D(), matrix = new THREE.Matrix4();
-    const positions = lowPower ? track.treePositions.filter((_,i) => i % 4 === 0) : track.treePositions;
+    const positions = lowPower ? track.treePositions.filter((_,i) => i % 6 === 0) : track.treePositions;
     const trees = new THREE.Group();
     scene.traverse(o => {
       if (!o.isMesh) return;

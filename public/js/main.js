@@ -39,7 +39,7 @@ const lowPower = quality === 'low';
 const renderer = new THREE.WebGLRenderer({ canvas, context });
 const gl = renderer.getContext();
 const maxPixelRatio = Math.min(devicePixelRatio, 1.5);
-let renderScale = lowPower ? .4 : maxPixelRatio;
+let renderScale = lowPower ? .35 : maxPixelRatio;
 renderer.setPixelRatio(renderScale);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setSize(innerWidth, innerHeight);
@@ -54,7 +54,7 @@ const camera = new THREE.PerspectiveCamera(
   65,
   innerWidth / innerHeight,
   0.1,
-  lowPower ? 450 : 1500,
+  lowPower ? 300 : 1500,
 );
 
 const track = new Track(lowPower);
@@ -98,6 +98,7 @@ dashCanvas.width = 256;
 dashCanvas.height = 128;
 const dctx = dashCanvas.getContext('2d');
 const dashTex = new THREE.CanvasTexture(dashCanvas);
+dashTex.colorSpace = THREE.SRGBColorSpace;
 const display = new THREE.Mesh(
   new THREE.PlaneGeometry(0.235, 0.1175),
   new THREE.MeshBasicMaterial({ map: dashTex }),
@@ -439,6 +440,27 @@ function loop(now) {
     );
     const real = localMesh.userData.realCar;
     if (real) {
+      if (real.screen && !real.screenBound) {
+        // Map the existing physical steering-wheel LCD to the live gear/speed canvas.
+        const screen = real.screen;
+        const geometry = screen.geometry.clone();
+        const pos = geometry.getAttribute('position');
+        let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+        for(let i=0;i<pos.count;i++){
+          const x=pos.getX(i),y=pos.getY(i);
+          minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+        }
+        const uv = new Float32Array(pos.count*2);
+        for(let i=0;i<pos.count;i++){
+          uv[i*2]=1-(pos.getX(i)-minX)/Math.max(1e-6,maxX-minX);
+          uv[i*2+1]=(pos.getY(i)-minY)/Math.max(1e-6,maxY-minY);
+        }
+        geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+        screen.geometry=geometry;
+        screen.material=new THREE.MeshBasicMaterial({map:dashTex, toneMapped:false});
+        real.screenBound=true;
+        drawDash();
+      }
       real.front.forEach((w,i) => w.rotation.y = real.wheelYaw[i] + car.steer * .5);
       if (real.steering) real.steering.rotation.z = real.steerZ - car.steer * 1.6;
     }
@@ -447,7 +469,7 @@ function loop(now) {
     updateCamera();
     track.updateVisuals(now, car.pos);
     const key = `${car.gear}:${car.kmh}`;
-    if (cockpit.visible && key !== dashKey) {
+    if ((cockpit.visible || camMode === 0 && localMesh.userData.realCar) && key !== dashKey) {
       drawDash();
       dashKey = key;
     }

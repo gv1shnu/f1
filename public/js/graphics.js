@@ -8,7 +8,7 @@ export function chooseQuality({ requested = 'auto', renderer = '', cores = 0 } =
     return 'low';
   // Some browsers hide renderer information for privacy. Avoid assuming
   // hardware acceleration when the actual GPU is unknown on a small machine.
-  if (!renderer || /^(webkit|mozilla|angle|webgl|mesa)$/i.test(renderer) || (cores > 0 && cores <= 4))
+  if (!renderer || /^(webkit|mozilla|angle|webgl|mesa)$/i.test(renderer))
     return 'low';
   return 'high';
 }
@@ -43,5 +43,5 @@ export function applyEconomyMaterials(root) {
 // Limit the number of expensive software-rendered frames submitted to the
 // browser compositor, leaving time for input/networking even at a standstill.
 export function renderInterval(quality, moving) {
-  return quality === 'low' ? (moving ? 83 : 200) : 0;
+  return quality === 'low' ? (moving ? 120 : 400) : 0;
 }

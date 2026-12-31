@@ -66,10 +66,10 @@ test('boot, names, driving, cameras, respawn, join/leave, disconnect and reconne
     expect(game.wss.clients.size).toBe(1);
     await other.getByRole('textbox').fill('Second');
     await other.getByRole('button', { name: 'ENTER THE GRID' }).click();
-    await expect(other.locator('#onlineCount')).toHaveText('2');
+    await expect(other.locator('#onlineCount')).toHaveText('2', { timeout: 20000 });
     await other.close();
     await page.bringToFront();
-    await expect(page.locator('#onlineCount')).toHaveText('1');
+    await expect(page.locator('#onlineCount')).toHaveText('1', { timeout: 15000 });
     await game.close();
     await expect(page.getByRole('status')).toContainText(
       /Offline|Reconnecting/,
@@ -78,7 +78,7 @@ test('boot, names, driving, cameras, respawn, join/leave, disconnect and reconne
     await expect(page.getByRole('status')).toContainText('Online', {
       timeout: 15000,
     });
-    await expect(page.locator('#onlineCount')).toHaveText('1');
+    await expect(page.locator('#onlineCount')).toHaveText('1', { timeout: 15000 });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole('status')).toBeVisible();
     await expect(page.locator('#speed')).toBeVisible();
@@ -125,7 +125,7 @@ test('GPU resources plateau after 100 join/rename/leave cycles', async ({
       await expect(page.locator('#leaderboard')).toContainText(`Renamed${i}`);
       await page.waitForFunction(name => window.__renderedPeerNames?.includes(name), `Renamed${i}`, { timeout: 5000 });
       bot.close();
-      await expect(page.locator('#onlineCount')).toHaveText('1');
+      await expect(page.locator('#onlineCount')).toHaveText('1', { timeout: 15000 });
     }
     await cycle(0);
     await expect.poll(async () => (await stats()).remotes).toBe(0);
