@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { powertrain, surfaceMix, relativeAudio, MAX_PEER_VOICES, MAX_CROWD_VOICES } from '../public/js/audio.js';
+import { GameAudio, powertrain, surfaceMix, relativeAudio, MAX_PEER_VOICES, MAX_CROWD_VOICES } from '../public/js/audio.js';
 
 test('V6 four-stroke firing rate follows RPM, not just road speed',()=>{
   const idle=powertrain(0,'N',false),rev=powertrain(0,'N',true);
@@ -29,4 +29,25 @@ test('opponents pan relative to driver heading and Doppler changes as they pass'
   assert.ok(relativeAudio({...driver,heading:Math.PI},{x:12,z:0}).pan>0);
   assert.ok(Number.isFinite(relativeAudio(driver,{x:0,z:0,speed:0}).doppler));
   assert.equal(MAX_PEER_VOICES,6);assert.equal(MAX_CROWD_VOICES,4);
+});
+
+test('late crowd decode reconciles voices even while audio device clock is frozen',()=>{
+  const a=new GameAudio();
+  a.ready=true; a.ctx={currentTime:0,state:'suspended'};
+  const param=()=>({count:0,cancelScheduledValues(){},setTargetAtTime(){this.count++;}});
+  const noise=()=>({gain:{gain:param()},filter:{frequency:param()},source:{playbackRate:param()}});
+  a.engine={osc:{frequency:param()},filter:{frequency:param()},gain:{gain:param()}};
+  a.engineLayers=[];a.wind=noise();a.tyre=noise();a.rough=noise();a.kerb=noise();
+  a.kerbMod={frequency:param()};a.turbo={frequency:param()};a.turboGain={gain:param()};a.cabin={frequency:param()};
+  a.stands=[{id:1,x:15,z:0,count:250}];
+  a._reconcile=(map,candidates)=>{for(const x of candidates)map.set(x.id,x);};
+  const listener={x:0,z:0,heading:0,speed:0,gear:'N',steer:0,offset:0,mode:'cockpit'};
+  a.update(listener,[],0);
+  assert.equal(a.crowds.size,0);
+  a.crowdBuffer={};
+  a.update(listener,[],150);
+  assert.equal(a.crowds.size,1);
+  a.update(listener,[],250);
+  assert.equal(a.wind.gain.gain.count,1);
+  assert.equal(a.clockMoving,false);
 });

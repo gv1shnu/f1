@@ -354,10 +354,13 @@ document.addEventListener('visibilitychange', () => {
   last = performance.now();
   if (running) car.invalidateLap();
   if (audio.ctx) {
-    if (document.hidden) audio.ctx.suspend();
-    else audio.ctx.resume();
+    if (document.hidden) audio.ctx.suspend().catch(()=>{});
+    else audio.resume();
   }
 });
+// Retrying on trusted input allows a browser to unlock audio after focus/autoplay restrictions.
+addEventListener('pointerdown',()=>{if(running&&!audio.muted)audio.resume();});
+addEventListener('keydown',()=>{if(running&&!audio.muted)audio.resume();});
 addEventListener('pagehide', () => net.stop());
 addEventListener('pageshow', (event) => {
   if (event.persisted && running) net.connect();
@@ -376,7 +379,7 @@ function updateGame() {
     });
     // Interpolated network positions and physics-derived surface state drive audio
     // even if software rendering is throttled.
-    audio.update({x:car.pos.x,z:car.pos.z,heading:car.heading,speed:car.speed,
+    try { audio.update({x:car.pos.x,z:car.pos.z,heading:car.heading,speed:car.speed,
       gear:car.gear,steer:car.steer,offset:car.surfaceOffset,throttle:input.throttle,
       brake:input.brake,handbrake:input.handbrake,mode:CAM[camMode]},
       ()=>[...remotes].flatMap(([id,r])=>{
@@ -384,7 +387,7 @@ function updateGame() {
         if(!p)return [];
         const speed=p.v/3.6;
         return [{id,x:p.x,z:p.z,heading:p.h,speed,gear:speed<.3?'N':String(Math.min(8,1+Math.floor(p.v/42)))}];
-      }));
+      }),now); } catch (error) { audio.ready=false; console.warn('Audio disabled:',error); }
     if (now - lastHUD >= 50) {
       hud.update(car, MAX_KMH);
       lastHUD = now;

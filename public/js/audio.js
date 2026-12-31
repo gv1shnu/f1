@@ -41,22 +41,30 @@ export function relativeAudio(listener, source) {
     ((lv*Math.sin(h)-sv*Math.sin(sh))*dx + (lv*Math.cos(h)-sv*Math.cos(sh))*dz)/distance;
   return { distance, pan, doppler: clamp(343/(343-clamp(approach,-100,100)),.75,1.35) };
 }
-const smooth = (parameter,value,t,tau=.07) => parameter.setTargetAtTime(value,t,tau);
+// Bound automation queues, including browsers with a suspended/stalled audio clock.
+const targets = new WeakMap();
+const smooth = (parameter,value,t,tau=.07) => {
+  if (!Number.isFinite(value) || Math.abs((targets.get(parameter) ?? Infinity)-value)<.0005) return;
+  parameter.cancelScheduledValues(t);
+  parameter.setTargetAtTime(value,t,tau);
+  targets.set(parameter,value);
+};
 export class GameAudio {
   constructor() {
     this.ctx=null; this.ready=false; this.muted=false; this.master=null;
     this._buffers={}; this.peers=new Map(); this.crowds=new Map();
     this.lastGear=null; this.shiftUntil=0; this.lastRpm=3900; this.lastSpatial=-Infinity;
-    this.stands=[]; this._initPromise=null;
+    this.stands=[]; this._initPromise=null; this.lastUpdate=-Infinity; this.lastAudioClock=-1; this.clockMoving=false;
     this.assets={ engine:0,crowd:false };
   }
 
   init(stands=[]) {
-    if (this._initPromise) { if (this.ctx?.state==='suspended') this.ctx.resume().catch(()=>{}); return this._initPromise; }
+    if (this._initPromise) { this.resume(); return this._initPromise; }
     this.stands=stands.map((s,i)=>({id:i,x:s.group.position.x,z:s.group.position.z,count:s.fans.length}));
     this._initPromise=this._start();
     return this._initPromise;
   }
+  resume() { if(this.ctx && this.ctx.state!=='running' && this.ctx.state!=='closed') this.ctx.resume().catch(()=>{}); }
   async _start() {
     const AC=window.AudioContext||window.webkitAudioContext;
     if(!AC) return;
@@ -152,9 +160,14 @@ export class GameAudio {
   }
   _disposeVoice(v) {
     const t=this.ctx.currentTime,source=v.osc||v.source;
+    const cleanup=()=>{for(const n of [v.osc,v.source,v.filter,v.gain,v.air,v.pan])n?.disconnect();};
+    // A headless device may have no advancing audio clock: do not accumulate dormant graphs.
+    if(!this.clockMoving || this.ctx.state!=='running'){
+      try{source.stop();}catch{} cleanup(); return;
+    }
     smooth(v.gain.gain,0,t,.025);
-    source.onended=()=>{for(const n of [v.osc,v.source,v.filter,v.gain,v.air,v.pan])n?.disconnect();};
-    try{source.stop(t+.12);}catch{source.onended();}
+    source.onended=cleanup;
+    try{source.stop(t+.12);}catch{cleanup();}
   }
   _reconcile(map, candidates, kind, listener,t) {
     const keep=new Set(candidates.map(o=>o.id));
@@ -183,12 +196,15 @@ export class GameAudio {
     src.connect(f);f.connect(g);g.connect(this.cabin);g.gain.setValueAtTime(.16,t);g.gain.exponentialRampToValueAtTime(.001,t+.13);
     src.start(t,Math.random());src.stop(t+.14);src.onended=()=>{src.disconnect();f.disconnect();g.disconnect();};
   }
-  update(state,peers=[]) {
-    if(!this.ready||this.muted||!state)return;
+  update(state,peers=[],now=performance.now()) {
+    if(!this.ready||this.muted||!state||now-this.lastUpdate<40)return;
+    this.lastUpdate=now;
     const t=this.ctx.currentTime,p=powertrain(state.speed,state.gear,state.throttle);
+    this.clockMoving=t>this.lastAudioClock;
+    this.lastAudioClock=t;
     const s=surfaceMix(state.speed,state.steer,state.offset,state.brake,state.handbrake);
     const numeric=Number(state.gear),prev=Number(this.lastGear);
-    if(Number.isInteger(numeric)&&Number.isInteger(prev)&&numeric!==prev)this._shift(t,numeric<prev);
+    if(this.clockMoving&&this.ctx.state==='running'&&Number.isInteger(numeric)&&Number.isInteger(prev)&&numeric!==prev)this._shift(t,numeric<prev);
     this.lastGear=state.gear;
     const cut=t<this.shiftUntil? .20:1;
     const load=p.load;
@@ -210,8 +226,8 @@ export class GameAudio {
     smooth(this.kerb.gain.gain,s.kerb*.36,t,.06);smooth(this.kerbMod.frequency,8+Math.abs(state.speed)*.55,t,.1);
     smooth(this.turbo.frequency,900+rev*1700,t,.13);smooth(this.turboGain.gain,load*rev*.017*cut,t,.12);
     smooth(this.cabin.frequency,state.mode==='cockpit'?4600:8500,t,.18);
-    if(t-this.lastSpatial>.10){
-      this.lastSpatial=t;
+    if(now-this.lastSpatial>=100){
+      this.lastSpatial=now;
       const nearest=(list,limit,radius)=>list.map(o=>({...o,d:Math.hypot(o.x-state.x,o.z-state.z)}))
         .filter(o=>o.d<radius).sort((a,b)=>a.d-b.d).slice(0,limit);
       this._reconcile(this.peers,nearest(typeof peers==='function'?peers():peers,MAX_PEER_VOICES,120),'peer',state,t);
@@ -222,6 +238,7 @@ export class GameAudio {
   toggleMute() {
     this.muted=!this.muted;
     this.lastGear=null;
+    if(!this.muted)this.resume();
     if(this.master)smooth(this.master.gain,this.muted?0:.75,this.ctx.currentTime,.035);
     return this.muted;
   }
