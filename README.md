@@ -7,7 +7,7 @@
 ![Docker](https://img.shields.io/badge/docker-ready-2496ED)
 ![Tests](https://img.shields.io/badge/tests-Playwright-2EAD33)
 
-A multiplayer browser racing game with a procedural circuit, cockpit and chase cameras, lap timing and engine audio.
+A multiplayer browser racing game with one permanent circuit, driver-eye cockpit and alternate cameras, lap timing and engine audio. The circuit has procedural physically based materials, soft shadows and thousands of animated instanced spectators.
 
 **Play it:** [vishnugandarapu.in/f1](https://www.vishnugandarapu.in/f1/) (the multiplayer server is on free hosting, so it can take a minute to wake; you can practise offline meanwhile)
 
@@ -40,6 +40,14 @@ Open http://localhost:3000 and select **Enter the grid**. Open another tab to jo
 
 Three.js renders the circuit and cars. The browser runs local physics, and the Node server validates state and sends room snapshots over WebSockets. Cross the start line and complete the checkpoints in order to record a lap.
 
+## Graphics
+
+The single circuit is unchanged for physics and lap timing. Its visuals use seeded procedural albedo, normal, roughness and micro-ambient-occlusion textures, environment reflections, a player-following directional shadow frustum, detailed rounded vehicle geometry, and tiered grandstands with independently animated spectators. Spectators are cosmetic, locally rendered and never use multiplayer slots. They are animated at 10 Hz near the car to limit CPU usage. The cockpit is the default camera; the other views remain available with C.
+
+On software or constrained GPUs the game automatically selects economical rendering: simplified crowd and vehicle meshes, albedo-textured lighting, no real-time shadow pass, reduced resolution and frame submission frequency. The full PBR scene remains available on capable GPUs. Use `?quality=high` or `?quality=low` to override the selection. Both modes retain the same circuit, spectators, physics and 20 Hz multiplayer protocol; simulation and HUD/network updates are independent of rendering cadence.
+
+The AO is texture-based, not screen-space or ray-traced ambient occlusion. All graphics are generated from code rather than scanned materials or licensed CAD models.
+
 ## Known limits
 
 Rooms live in one server process. Collisions, server-owned competitive physics and touch or gamepad controls are not implemented. Leaving the track or pausing the tab invalidates a timed lap.
@@ -51,3 +59,24 @@ The included Dockerfile and Render blueprint build the client before starting th
 Project code is MIT licensed. See [LICENSE](LICENSE) and [CREDITS.md](CREDITS.md) for library and audio licences. The engine recordings are CC0. This project has no affiliation with Formula 1, the FIA or F1 TV.
 
 [Three-client race recording](recordings/three-client-race.mp4)
+
+### Photographic race graphics
+
+The browser loads local CC0 asphalt, concrete and terrain PBR maps, a
+photographic HDR sky, a detailed open-wheel GLB and instanced pine meshes.
+Credits and source links are in [CREDITS.md](CREDITS.md). The high-quality
+cockpit camera is physically placed inside the model, with only the driver's
+helmet hidden from their own view. Low mode uses a smaller car mesh and
+simplified lighting; `?quality=high` forces the full renderer. In debug mode
+(`#debug`), `window.__realism` reports asset loading and failures. One circuit
+and the 8,503 animated spectators remain unchanged.
+
+### Spatial racing audio
+
+The Web Audio mix starts on the Enter Grid gesture. Engine pitch is driven by
+gear-dependent RPM and a six-cylinder four-stroke firing model rather than a
+single speed loop. Throttle, gear cuts, tyre scrub, kerbs, runoff and wind are
+independent layers; four nearest cheering grandstands and six nearest opponents
+are distance-panned, and peer engines include Doppler shift. Cockpit mode has
+helmet-style filtering and a master compressor protects the mix. Press M to
+mute. Audio assets are served locally; see [CREDITS.md](CREDITS.md).

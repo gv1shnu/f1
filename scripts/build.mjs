@@ -24,6 +24,8 @@ const css = output
 let html = await readFile('public/index.html', 'utf8');
 html = html.replace('css/style.css', css).replace('js/main.js', js);
 await writeFile('dist/index.html', html);
+await cp('public/assets/realism', 'dist/assets/realism', { recursive: true });
+await cp('node_modules/three/examples/jsm/libs/basis', 'dist/assets/realism/basis', { recursive: true });
 await cp('public/audio', 'dist/audio', { recursive: true });
 await copyFile('public/js/boot.js', 'dist/boot.js');
 console.log(`Built ${js} and ${css}`);
