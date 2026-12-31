@@ -7,7 +7,7 @@
 ![Docker](https://img.shields.io/badge/docker-ready-2496ED)
 ![Tests](https://img.shields.io/badge/tests-Playwright-2EAD33)
 
-A multiplayer browser racing game with a procedural circuit, cockpit and chase cameras, lap timing and engine audio.
+A multiplayer browser racing game with one permanent circuit, driver-eye cockpit and alternate cameras, lap timing and engine audio. The circuit has procedural physically based materials, soft shadows and thousands of animated instanced spectators.
 
 **Play it:** [vishnugandarapu.in/f1](https://www.vishnugandarapu.in/f1/) (the multiplayer server is on free hosting, so it can take a minute to wake; you can practise offline meanwhile)
 
@@ -39,6 +39,12 @@ Open http://localhost:3000 and select **Enter the grid**. Open another tab to jo
 ## How it works
 
 Three.js renders the circuit and cars. The browser runs local physics, and the Node server validates state and sends room snapshots over WebSockets. Cross the start line and complete the checkpoints in order to record a lap.
+
+## Graphics
+
+The single circuit is unchanged for physics and lap timing. Its visuals use seeded procedural albedo, normal, roughness and micro-ambient-occlusion textures, environment reflections, a player-following directional shadow frustum, detailed rounded vehicle geometry, and tiered grandstands with independently animated spectators. Spectators are cosmetic, locally rendered and never use multiplayer slots. They are animated at 10 Hz near the car to limit CPU usage. The cockpit is the default camera; the other views remain available with C.
+
+The AO is texture-based, not screen-space or ray-traced ambient occlusion. All graphics are generated from code rather than scanned materials or licensed CAD models.
 
 ## Known limits
 

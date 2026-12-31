@@ -36,6 +36,10 @@ test('boot, names, driving, cameras, respawn, join/leave, disconnect and reconne
     const began = Date.now();
     await enter(page, address, 'wasd racer');
     expect(Date.now() - began).toBeLessThan(10000);
+    await expect.poll(async () => {
+      try { return JSON.parse(await page.locator('#diagnostics').textContent()).spectators; }
+      catch { return 0; }
+    }).toBeGreaterThan(5000);
     await expect(page.locator('#offtrack')).toBeHidden();
     await expect(page.locator('#lapTime')).toHaveText('CROSS START LINE');
     await page.keyboard.down('w');

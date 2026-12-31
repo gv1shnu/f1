@@ -6,6 +6,7 @@ import { Car, createCarMesh, disposeCarMesh } from './car.js';
 import { Network } from './network.js';
 import { HUD } from './hud.js';
 import { GameAudio } from './audio.js';
+import { buildCockpit } from './cockpit.js';
 
 import { FixedStep } from './race.js';
 import { SnapshotBuffer } from './snapshots.js';
@@ -18,16 +19,23 @@ const MAX_KMH = 331;
 // ---------------------------------------------------------------------------
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const gl = renderer.getContext();
+const gpuInfo = gl.getExtension('WEBGL_debug_renderer_info');
+const lowPower = gpuInfo && /swiftshader|llvmpipe|software/i.test(gl.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL));
+const maxPixelRatio = Math.min(devicePixelRatio, 1.5);
+let renderScale = lowPower ? .55 : maxPixelRatio;
+renderer.setPixelRatio(renderScale);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = !lowPower;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.9;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(
-  72,
+  65,
   innerWidth / innerHeight,
   0.1,
   6000,
@@ -38,9 +46,10 @@ scene.add(track.group);
 if (location.hash === '#debug') {
   window.__scene = scene;
   window.__camera = camera;
+  window.__captureFrame = () => { renderer.render(scene, camera); return canvas.toDataURL('image/png'); };
 }
 const { sun } = track.addSky(scene, renderer);
-track.addLights(scene, sun);
+track.addLights(scene, sun, lowPower);
 
 // ---------------------------------------------------------------------------
 // Local car (physics) + its world mesh (visible in chase cam)
@@ -59,62 +68,7 @@ const cockpit = new THREE.Group();
 camera.add(cockpit);
 scene.add(camera);
 
-const matDark = new THREE.MeshStandardMaterial({
-  color: 0x0b0c10,
-  roughness: 0.5,
-  metalness: 0.4,
-});
-const matCarbon = new THREE.MeshStandardMaterial({
-  color: 0x16181f,
-  roughness: 0.7,
-  metalness: 0.2,
-});
-
-// Dashboard cowl across the bottom of view.
-const cowl = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.9, 0.5), matCarbon);
-cowl.position.set(0, -0.85, -1.15);
-cowl.rotation.x = 0.35;
-cockpit.add(cowl);
-
-// Halo hoop overhead.
-const halo = new THREE.Mesh(
-  new THREE.TorusGeometry(0.7, 0.045, 8, 24, Math.PI),
-  matDark,
-);
-halo.rotation.x = Math.PI / 2 + 0.15;
-halo.position.set(0, 0.5, -1.0);
-cockpit.add(halo);
-// Thin central strut, like a real halo — kept slim so it doesn't block the view.
-const haloStrut = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.018, 0.022, 0.55),
-  matDark,
-);
-haloStrut.position.set(0, 0.22, -1.3);
-haloStrut.rotation.x = 0.2;
-cockpit.add(haloStrut);
-
-// Steering wheel (rotates with steering input). Built as a group.
-const wheel = new THREE.Group();
-wheel.position.set(0, -0.5, -0.85);
-wheel.rotation.x = -0.55;
-cockpit.add(wheel);
-const rim = new THREE.Mesh(
-  new THREE.TorusGeometry(0.24, 0.03, 10, 28),
-  matDark,
-);
-wheel.add(rim);
-// F1 wheels are squared-off top & bottom — add grips.
-for (const s of [-1, 1]) {
-  const grip = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.045, 0.045, 0.22),
-    matDark,
-  );
-  grip.rotation.z = Math.PI / 2;
-  grip.position.set(s * 0.12, -0.12, 0.02);
-  wheel.add(grip);
-}
-const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.05, 0.02), matDark);
-wheel.add(spoke);
+const { wheel, paint: cockpitPaint } = buildCockpit(cockpit, localColor);
 
 // Live display on the wheel (gear + speed), drawn to a canvas texture.
 const dashCanvas = document.createElement('canvas');
@@ -123,10 +77,10 @@ dashCanvas.height = 128;
 const dctx = dashCanvas.getContext('2d');
 const dashTex = new THREE.CanvasTexture(dashCanvas);
 const display = new THREE.Mesh(
-  new THREE.PlaneGeometry(0.26, 0.13),
+  new THREE.PlaneGeometry(0.235, 0.1175),
   new THREE.MeshBasicMaterial({ map: dashTex }),
 );
-display.position.set(0, 0.02, 0.03);
+display.position.set(0, 0.025, 0.048);
 wheel.add(display);
 
 function drawDash() {
@@ -154,30 +108,6 @@ function drawDash() {
   dashTex.needsUpdate = true;
 }
 
-// Side mirror pods (small, like the reference shot).
-for (const s of [-1, 1]) {
-  const arm = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.02, 0.02, 0.35),
-    matDark,
-  );
-  arm.position.set(s * 0.62, -0.28, -1.2);
-  arm.rotation.z = s * 0.5;
-  cockpit.add(arm);
-  const pod = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.05), matDark);
-  pod.position.set(s * 0.78, -0.16, -1.25);
-  cockpit.add(pod);
-  const glass = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.15, 0.08),
-    new THREE.MeshStandardMaterial({
-      color: 0x223,
-      roughness: 0.1,
-      metalness: 0.9,
-    }),
-  );
-  glass.position.set(s * 0.78, -0.16, -1.223);
-  cockpit.add(glass);
-}
-
 // ---------------------------------------------------------------------------
 // Camera modes
 // ---------------------------------------------------------------------------
@@ -191,8 +121,11 @@ function updateCamera() {
   const mode = CAM[camMode];
 
   if (mode === 'cockpit') {
-    camera.position.set(car.pos.x - s * 0.1, 1.05, car.pos.z - c * 0.1);
-    camera.lookAt(car.pos.x + s * 20, 1.0, car.pos.z + c * 20);
+    const vibration = Math.min(1, Math.abs(car.speed) / 92);
+    const bump = Math.sin(performance.now() * .038) * .007 * vibration;
+    camera.position.set(car.pos.x - s * .1, 1.08 + bump, car.pos.z - c * .1);
+    camera.lookAt(car.pos.x + s * 20, .91 + bump, car.pos.z + c * 20);
+    camera.rotateZ(car.steer * .018 * vibration);
     cockpit.visible = true;
     localMesh.visible = false;
   } else if (mode === 'hood') {
@@ -292,6 +225,7 @@ net
   .on('ready', (id, color) => {
     localColor = color;
     localMesh.userData.bodyMaterial.color.set(color);
+    cockpitPaint.color.set(color);
     selfState = null;
     car.startSession();
     net.setName(playerName);
@@ -364,6 +298,7 @@ let __fpsAccum = 0,
   __fpsFrames = 0;
 
 const stepper = new FixedStep();
+let lastShadow = -Infinity;
 let lastHUD = 0,
   lastBoard = 0,
   dashKey = '';
@@ -416,6 +351,11 @@ function loop(now) {
     localMesh.position.set(car.pos.x, 0, car.pos.z);
     localMesh.rotation.y = car.heading;
     updateCamera();
+    track.updateVisuals(now, car.pos);
+    if (lowPower && now - lastShadow > 450) {
+      renderer.shadowMap.needsUpdate = true;
+      lastShadow = now;
+    }
     const key = `${car.gear}:${car.kmh}`;
     if (cockpit.visible && key !== dashKey) {
       drawDash();
@@ -449,11 +389,20 @@ function loop(now) {
           geometries: renderer.info.memory.geometries,
           textures: renderer.info.memory.textures,
           remotes: remotes.size,
+          renderScale,
+          spectators: track.spectatorCount,
+          grandstands: track.stands.length,
           x: car.pos.x,
           z: car.pos.z,
           connected: net.connected,
           audioReady: audio.ready,
         });
+      }
+      // Keep the physics independent of renderer resolution on slower GPUs.
+      if (__fpsFrames / __fpsAccum < 25 && renderScale > .55) {
+        renderScale = Math.max(.55, renderScale * .85);
+        renderer.setPixelRatio(renderScale);
+        renderer.setSize(innerWidth, innerHeight);
       }
       __fpsAccum = 0;
       __fpsFrames = 0;
