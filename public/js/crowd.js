@@ -86,6 +86,11 @@ export class Grandstand {
     for (const s of [-1, 1]) {
       this.group.add(box(.12, rows * .48 + 2.1, .12, steel, s * (this.width / 2 - .4), rows * .24 + 1, depth / 2));
     }
+    for (let col=0;!lowPower && col<5;col++) {
+      const x=(col/4-.5)*(this.width-.8);
+      this.group.add(box(.16,rows*.48+2.5,.16,steel,x,(rows*.48+2.5)/2,depth/2-.05));
+      this.group.add(box(.12,.14,depth+.7,steel,x,rows*.48+2.34,0));
+    }
     const roof = box(this.width + .5, .15, depth + .7, steel, 0, rows * .48 + 2.5, .1);
     roof.castShadow = true;
     this.group.add(roof);

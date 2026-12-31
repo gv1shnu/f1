@@ -24,6 +24,10 @@ const MIME = {
   '.ogg': 'audio/ogg',
   '.json': 'application/json',
   '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.glb': 'model/gltf-binary',
+  '.hdr': 'application/octet-stream',
+  '.wasm': 'application/wasm',
 };
 const COLORS = [
   '#e10600',

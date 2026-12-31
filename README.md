@@ -59,3 +59,14 @@ The included Dockerfile and Render blueprint build the client before starting th
 Project code is MIT licensed. See [LICENSE](LICENSE) and [CREDITS.md](CREDITS.md) for library and audio licences. The engine recordings are CC0. This project has no affiliation with Formula 1, the FIA or F1 TV.
 
 [Three-client race recording](recordings/three-client-race.mp4)
+
+### Photographic race graphics
+
+The browser loads local CC0 asphalt, concrete and terrain PBR maps, a
+photographic HDR sky, a detailed open-wheel GLB and instanced pine meshes.
+Credits and source links are in [CREDITS.md](CREDITS.md). The high-quality
+cockpit camera is physically placed inside the model, with only the driver's
+helmet hidden from their own view. Low mode uses a smaller car mesh and
+simplified lighting; `?quality=high` forces the full renderer. In debug mode
+(`#debug`), `window.__realism` reports asset loading and failures. One circuit
+and the 8,503 animated spectators remain unchanged.

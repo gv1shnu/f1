@@ -40,6 +40,11 @@ test('boot, names, driving, cameras, respawn, join/leave, disconnect and reconne
       try { return JSON.parse(await page.locator('#diagnostics').textContent()).spectators; }
       catch { return 0; }
     }).toBeGreaterThan(5000);
+    // Validate real assets are decoded, not just a working procedural fallback.
+    await expect.poll(() => page.evaluate(() => window.__realism?.assetState.car), { timeout: 30000 }).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.__realism?.surfaceStatus.loaded), { timeout: 30000 }).toBe(9);
+    await expect.poll(() => page.evaluate(() => window.__realism?.assetState.sky), { timeout: 30000 }).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.__realism?.assetState.trees), { timeout: 30000 }).toBe(true);
     await expect(page.locator('#offtrack')).toBeHidden();
     await expect(page.locator('#lapTime')).toHaveText('CROSS START LINE');
     await page.keyboard.down('w');

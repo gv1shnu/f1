@@ -9,6 +9,9 @@ import { GameAudio } from './audio.js';
 import { buildCockpit } from './cockpit.js';
 import { chooseQuality, renderInterval } from './graphics.js';
 
+import { createRealismLoader, loadDriver, loadSky, loadTrees, assetState } from './realism.js';
+import { surfaceStatus } from './surfaces.js';
+
 import { FixedStep } from './race.js';
 import { SnapshotBuffer } from './snapshots.js';
 import { bindInput } from './input.js';
@@ -36,7 +39,7 @@ const lowPower = quality === 'low';
 const renderer = new THREE.WebGLRenderer({ canvas, context });
 const gl = renderer.getContext();
 const maxPixelRatio = Math.min(devicePixelRatio, 1.5);
-let renderScale = lowPower ? .5 : maxPixelRatio;
+let renderScale = lowPower ? .4 : maxPixelRatio;
 renderer.setPixelRatio(renderScale);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setSize(innerWidth, innerHeight);
@@ -51,7 +54,7 @@ const camera = new THREE.PerspectiveCamera(
   65,
   innerWidth / innerHeight,
   0.1,
-  6000,
+  lowPower ? 450 : 1500,
 );
 
 const track = new Track(lowPower);
@@ -62,7 +65,7 @@ if (location.hash === '#debug') {
   window.__captureFrame = () => { renderer.render(scene, camera); return canvas.toDataURL('image/png'); };
   window.__renderedPeerNames = [];
 }
-const { sun } = track.addSky(scene, renderer);
+const { sun, sky } = track.addSky(scene, renderer);
 track.addLights(scene, sun, lowPower);
 
 // ---------------------------------------------------------------------------
@@ -72,6 +75,11 @@ let localColor = '#e10600';
 let car = new Car(track, Math.floor(Math.random() * 6));
 const localMesh = createCarMesh(localColor, lowPower);
 scene.add(localMesh);
+const realismLoader = createRealismLoader(renderer);
+loadDriver(realismLoader, localMesh, lowPower);
+loadSky(scene, renderer, lowPower, sky);
+loadTrees(realismLoader, track, lowPower);
+if (location.hash === '#debug') window.__realism = { assetState, surfaceStatus };
 
 // ---------------------------------------------------------------------------
 // Cockpit overlay — attached to the camera so it stays "in front of" the driver.
@@ -133,15 +141,18 @@ function updateCamera() {
     c = Math.cos(car.heading);
 
   const mode = CAM[camMode];
+  localMesh.userData.realCar?.hidden.forEach(o => o.visible = mode !== 'cockpit');
 
   if (mode === 'cockpit') {
     const vibration = Math.min(1, Math.abs(car.speed) / 92);
     const bump = Math.sin(performance.now() * .038) * .007 * vibration;
-    camera.position.set(car.pos.x - s * .1, 1.08 + bump, car.pos.z - c * .1);
-    camera.lookAt(car.pos.x + s * 20, .91 + bump, car.pos.z + c * 20);
+    const real = localMesh.userData.realCar;
+    const eye = real ? .93 : 1.08, offset = real ? .23 : -.1;
+    camera.position.set(car.pos.x + s * offset, eye + bump, car.pos.z + c * offset);
+    camera.lookAt(car.pos.x + s * 20, eye - (real ? 1.35 : .18) + bump, car.pos.z + c * 20);
     camera.rotateZ(car.steer * .018 * vibration);
-    cockpit.visible = true;
-    localMesh.visible = false;
+    cockpit.visible = !real;
+    localMesh.visible = !!real;
   } else if (mode === 'hood') {
     camera.position.set(car.pos.x + s * 1.8, 0.85, car.pos.z + c * 1.8);
     camera.lookAt(car.pos.x + s * 30, 0.7, car.pos.z + c * 30);
@@ -241,6 +252,7 @@ net
   .on('ready', (id, color) => {
     localColor = color;
     localMesh.userData.bodyMaterial.color.set(color);
+    localMesh.userData.realCar?.paint.forEach(m => m.color.set(color));
     cockpitPaint.color.set(color);
     selfState = null;
     car.startSession();
@@ -425,6 +437,11 @@ function loop(now) {
     localMesh.userData.frontWheels.forEach(
       (w) => (w.rotation.y = car.steer * 0.5),
     );
+    const real = localMesh.userData.realCar;
+    if (real) {
+      real.front.forEach((w,i) => w.rotation.y = real.wheelYaw[i] + car.steer * .5);
+      if (real.steering) real.steering.rotation.z = real.steerZ - car.steer * 1.6;
+    }
     localMesh.position.set(car.pos.x, 0, car.pos.z);
     localMesh.rotation.y = car.heading;
     updateCamera();

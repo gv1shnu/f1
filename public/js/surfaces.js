@@ -1,4 +1,4 @@
-// Deterministic, seamless procedural PBR textures. No downloaded assets.
+// Procedural fallback and photo-scanned PBR textures; assets are served locally.
 import * as THREE from 'three';
 
 export function seededRandom(seed = 1) {
@@ -9,6 +9,30 @@ export function seededRandom(seed = 1) {
   };
 }
 const cache = new Map();
+const photoImages = new Map();
+export const surfaceStatus = { loaded: 0, failed: 0 };
+function photoTexture(kind, suffix, fallback) {
+  if (typeof window === 'undefined' || !['asphalt','concrete','grass'].includes(kind)) return fallback;
+  const canvas = document.createElement('canvas');
+  canvas.width = fallback.image.width; canvas.height = fallback.image.height;
+  const ctx = canvas.getContext('2d');
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(fallback.image.data), canvas.width, canvas.height), 0, 0);
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = fallback.colorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.copy(fallback.repeat); t.anisotropy = fallback.anisotropy;
+  const key = kind + '-' + suffix;
+  if (!photoImages.has(key)) photoImages.set(key, new Promise(resolve => {
+    const image = new Image();
+    image.onload = () => { surfaceStatus.loaded++; resolve(image); };
+    image.onerror = () => { surfaceStatus.failed++; resolve(null); };
+    image.src = 'assets/realism/' + key + '.webp';
+  }));
+  photoImages.get(key).then(image => {
+    if (image) { t.image = image; t.needsUpdate = true; }
+  });
+  fallback.dispose();
+  return t;
+}
 const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
 
 export function surfaceMaps(kind, repeatX = 1, repeatY = 1) {
@@ -83,8 +107,10 @@ export function surfaceMaps(kind, repeatX = 1, repeatY = 1) {
     t.needsUpdate = true;
     return t;
   };
-  const result = { map: texture(albedo, true), normalMap: texture(normal),
-    roughnessMap: texture(rough), aoMap: texture(ao), aoMapIntensity: .85 };
+  const result = { map: photoTexture(kind, 'color', texture(albedo, true)),
+    normalMap: photoTexture(kind, 'normal', texture(normal)),
+    roughnessMap: photoTexture(kind, 'arm', texture(rough)),
+    aoMap: photoTexture(kind, 'arm', texture(ao)), aoMapIntensity: .85 };
   // All maps use the same UV set, including the baked micro-occlusion map.
   result.aoMap.channel = 0;
   cache.set(key, result);

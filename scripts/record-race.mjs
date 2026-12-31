@@ -51,6 +51,8 @@ let html = await readFile('public/index.html', 'utf8');
 html = html.replace('./js/main.js', './game.js');
 await writeFile(path.join(buildDir, 'index.html'), html);
 await cp('public/css', path.join(buildDir, 'css'), { recursive: true });
+await cp('public/assets/realism', path.join(buildDir, 'assets/realism'), { recursive: true });
+await cp('node_modules/three/examples/jsm/libs/basis', path.join(buildDir, 'assets/realism/basis'), { recursive: true });
 await cp('public/audio', path.join(buildDir, 'audio'), { recursive: true });
 await cp('public/js/boot.js', path.join(buildDir, 'boot.js'));
 const game = createGameServer({

@@ -1,7 +1,7 @@
 # Credits & Asset Attribution
 
-APEX TV is built entirely from free / open-source software and procedurally
-generated assets. No proprietary game assets are used. The reference screenshot
+APEX TV is built entirely from free / open-source software, original procedural assets, and
+CC0 photographic textures and 3D models. No proprietary game assets are used. The reference screenshot
 (F1-style cockpit at sunset) was used **only as visual inspiration** — nothing
 from it is redistributed.
 
@@ -47,3 +47,23 @@ APEX TV is a fan/educational project. It is **not** affiliated with, endorsed
 by, or connected to Formula 1, the FIA, F1 TV, or any team. "F1", "Formula 1"
 and related marks belong to their respective owners. The in-game brand is the
 fictional "APEX TV".
+
+## Photographic and high-detail graphics assets (CC0)
+
+The following freely redistributable assets are included locally under
+`public/assets/realism/`. Credit is provided voluntarily; none requires a fee
+or attribution. No models or textures from a commercial racing game are used.
+
+| Asset | Source / creator | License | Local use |
+|---|---|---|---|
+| Asphalt Pit Lane | [Poly Haven](https://polyhaven.com/a/asphalt_pit_lane) | [CC0](https://polyhaven.com/license) | Scanned color, OpenGL normal and packed AO/roughness |
+| Concrete Floor 01 | [Poly Haven](https://polyhaven.com/a/concrete_floor_01) | CC0 | Concrete runoff and stands |
+| Aerial Grass Rock | [Poly Haven](https://polyhaven.com/a/aerial_grass_rock) | CC0 | Grass/earth color, normal and packed AO/roughness |
+| Kloppenheim 03 Pure Sky | [Greg Zaal / Jarod Guest, Poly Haven](https://polyhaven.com/a/kloppenheim_03_puresky) | CC0 | 1K photographed HDR environment |
+| Formula Car (v1, LOD0 / LOD1) | [Tevy](https://tevy.dev/models/formula-car) | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | Generic original open-wheel cockpit, tyres, steering and body |
+| Scots Pine (v1, LOD2) | [Tevy](https://tevy.dev/models/scots-pine) | CC0 | Instanced vegetation |
+
+The Poly Haven JPG maps were converted to WebP for browser bandwidth.
+The Tevy GLBs use the Three.js packaged meshopt and Basis/KTX2 decoders.
+The older procedural models and maps remain as fallbacks; spectators are
+original instanced procedural geometry, not scans.

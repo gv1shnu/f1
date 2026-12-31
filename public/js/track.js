@@ -60,7 +60,8 @@ export class Track extends Circuit {
   _buildRoad() {
     const geo = this._ribbon(TRACK_HALF_WIDTH, 0.02, this.length / 12);
     const mat = new THREE.MeshStandardMaterial({
-      ...surfaceMaps('asphalt', 4, 3), roughness: 0.98, metalness: 0.0,
+      ...surfaceMaps('asphalt', 8, 6), color: 0xb8b8b8, roughness: 0.98, metalness: 0.0,
+      side: THREE.DoubleSide, envMapIntensity: .12,
       normalScale: new THREE.Vector2(.24, .24),
     });
     const road = new THREE.Mesh(geo, mat);
@@ -83,7 +84,7 @@ export class Track extends Circuit {
     this.group.add(line);
     for (const side of [-1, 1]) {
       const runoff = new THREE.Mesh(this._sideRibbon(side * (TRACK_HALF_WIDTH + 2.5), 5, .009),
-        new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete', 2, 2), color: 0x999891, roughness: 1 }));
+        new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete', 2, 2), color: 0xd5d0c6, roughness: 1 }));
       runoff.receiveShadow = true;
       this.group.add(runoff);
     }
@@ -184,11 +185,11 @@ export class Track extends Circuit {
     // Textured ground, trackside guard rails and populated grandstands.
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(2000, 2000),
-      new THREE.MeshStandardMaterial({ ...surfaceMaps('grass', 180, 180), roughness: 1,
+      new THREE.MeshStandardMaterial({ ...surfaceMaps('grass', 140, 140), roughness: 1,
         normalScale: new THREE.Vector2(.4,.4) })
     );
     ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.05;
+    ground.position.y = -0.25;
     ground.receiveShadow = true;
     this.group.add(ground);
 
@@ -230,6 +231,42 @@ export class Track extends Circuit {
     posts.forEach(([x,z],i) => postMesh.setMatrixAt(i, matrix.makeTranslation(x,.5,z)));
     postMesh.instanceMatrix.needsUpdate = true; postMesh.receiveShadow = true;
     this.group.add(postMesh);
+    // Catch fencing: woven mesh alpha texture and regularly spaced steel uprights.
+    const fenceCanvas = document.createElement('canvas');
+    fenceCanvas.width = fenceCanvas.height = 128;
+    const fc = fenceCanvas.getContext('2d');
+    fc.clearRect?.(0,0,128,128);
+    fc.strokeStyle = '#7c8790'; fc.lineWidth = this.lowPower ? 1.2 : 2;
+    for (let c = -128; c <= 256; c += 16) {
+      fc.beginPath?.(); fc.moveTo?.(c,0); fc.lineTo?.(c+128,128); fc.stroke?.();
+      fc.beginPath?.(); fc.moveTo?.(c,0); fc.lineTo?.(c-128,128); fc.stroke?.();
+    }
+    const fenceTex = new THREE.CanvasTexture(fenceCanvas);
+    fenceTex.wrapS = fenceTex.wrapT = THREE.RepeatWrapping;
+    fenceTex.colorSpace = THREE.SRGBColorSpace; fenceTex.anisotropy = 4;
+    const fenceMat = new THREE.MeshStandardMaterial({map:fenceTex, side:THREE.DoubleSide,
+      alphaTest:.45, roughness:.65, metalness:.25});
+    const fencePosts = [];
+    for (const dir of [-1,1]) {
+      const vertices=[], uvs=[], indices=[];
+      for(let i=0;i<=this.samples;i++){
+        const p=this.centerline[i],t=this.tangents[i],d=dir*(offset+.28);
+        const x=p.x-t.z*d,z=p.z+t.x*d;
+        vertices.push(x,.85,z,x,3.1,z);
+        uvs.push(i/this.samples*this.length/2,0,i/this.samples*this.length/2,1);
+        if(i<this.samples){const a=i*2;indices.push(a,a+1,a+3,a,a+3,a+2);}
+        if(i%9===0 && this._distToTrack(x,z)>TRACK_HALF_WIDTH+1)fencePosts.push([x,z]);
+      }
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+      geo.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+      geo.setIndex(indices);geo.computeVertexNormals();
+      this.group.add(new THREE.Mesh(geo,fenceMat));
+    }
+    const fp=new THREE.InstancedMesh(new THREE.CylinderGeometry(.055,.055,3.1,6),barrierMat,fencePosts.length);
+    fencePosts.forEach(([x,z],i)=>fp.setMatrixAt(i,matrix.makeTranslation(x,1.55,z)));
+    this.group.add(fp);
+
 
     const positions = [];
     const rand = seededRandom(9431);
@@ -257,8 +294,19 @@ export class Track extends Circuit {
     const trees = [];
     for (let a = 0; a < Math.PI * 2; a += .14) {
       const r = 360 + rand() * 120, cx = 120 + Math.cos(a) * r, cz = -30 + Math.sin(a) * r;
-      trees.push({x:cx,z:cz,h:6 + rand() * 6,r:2.5 + rand() * 1.5});
+      trees.push({x:cx,z:cz,h:9 + rand() * 8,r:2.5 + rand() * 1.5,angle:rand()*6.28});
     }
+    // Natural irregular groves beyond the spectator stands, not a uniform cone ring.
+    for (let i = 0; i < this.samples; i += 23) {
+      const p = this.centerline[i], t = this.tangents[i];
+      for (const side of [-1,1]) {
+        const d = 40 + rand()*45;
+        const x = p.x - t.z*d*side, z = p.z + t.x*d*side;
+        if (this._distToTrack(x,z) < TRACK_HALF_WIDTH+27 || positions.some(([a,b]) => Math.hypot(x-a,z-b)<15)) continue;
+        trees.push({x,z,h:9+rand()*10,r:3,angle:rand()*6.28});
+      }
+    }
+    this.treePositions = trees;
     const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(.4,.6,1,8), trunkMat, trees.length);
     const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(1,1,7), treeMat, trees.length);
     const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scale = new THREE.Vector3();
@@ -267,6 +315,7 @@ export class Track extends Circuit {
       crowns.setMatrixAt(i,matrix.compose(pos.set(tree.x,tree.h*.6,tree.z),quat,scale.set(tree.r,tree.h,tree.r)));
     });
     this.group.add(trunks,crowns);
+    this.fallbackTrees = [trunks,crowns];
   }
 
   _buildGridDetails() {
@@ -344,15 +393,6 @@ export class Track extends Circuit {
     u.mieCoefficient.value = .005;
     u.mieDirectionalG.value = .8;
     u.sunPosition.value.copy(sun);
-    // Prefilter the procedural daylight sky for physically plausible reflections.
-    const envScene = new THREE.Scene();
-    const envSky = sky.clone();
-    envSky.scale.setScalar(50);
-    envScene.add(envSky);
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(envScene, .015, .1, 100).texture;
-    scene.environmentIntensity = .45;
-    pmrem.dispose();
     return { sky, sun };
   }
 
@@ -391,9 +431,9 @@ export class Track extends Circuit {
     this.lastCrowdUpdate = now;
     for (const stand of this.stands) {
       const distance = stand.group.position.distanceTo(position);
-      stand.group.visible = !this.lowPower || distance < 165;
+      stand.group.visible = !this.lowPower || distance < 110;
       stand.setDetail(distance);
-      if (stand.group.visible && distance < (this.lowPower ? 65 : 140))
+      if (stand.group.visible && distance < (this.lowPower ? 50 : 140))
         stand.update(now / 1000);
     }
   }
