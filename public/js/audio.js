@@ -34,7 +34,8 @@ export function relativeAudio(listener, source) {
   const dx = finite(source.x)-finite(listener.x), dz = finite(source.z)-finite(listener.z);
   const distance = Math.hypot(dx,dz);
   const h = finite(listener.heading);
-  const pan = clamp((dx*Math.cos(h)-dz*Math.sin(h))/Math.max(1,distance),-1,1);
+  // The camera looks along +Z at heading 0, so camera-right is world -X.
+  const pan = clamp((-dx*Math.cos(h)+dz*Math.sin(h))/Math.max(1,distance),-1,1);
   const lv = finite(listener.speed), sv = finite(source.speed), sh=finite(source.heading);
   const approach = distance < .01 ? 0 :
     ((lv*Math.sin(h)-sv*Math.sin(sh))*dx + (lv*Math.cos(h)-sv*Math.cos(sh))*dz)/distance;

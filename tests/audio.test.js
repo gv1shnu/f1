@@ -22,11 +22,11 @@ test('surface events are speed and location sensitive',()=>{
 });
 test('opponents pan relative to driver heading and Doppler changes as they pass',()=>{
   const driver={x:0,z:0,heading:0,speed:0};
-  assert.equal(relativeAudio(driver,{x:12,z:0}).pan,1);
-  assert.equal(relativeAudio(driver,{x:-12,z:0}).pan,-1);
+  assert.equal(relativeAudio(driver,{x:12,z:0}).pan,-1);
+  assert.equal(relativeAudio(driver,{x:-12,z:0}).pan,1);
   assert.ok(relativeAudio(driver,{x:0,z:20,speed:80,heading:Math.PI}).doppler>1);
   assert.ok(relativeAudio(driver,{x:0,z:20,speed:80,heading:0}).doppler<1);
-  assert.ok(relativeAudio({...driver,heading:Math.PI},{x:12,z:0}).pan<0);
+  assert.ok(relativeAudio({...driver,heading:Math.PI},{x:12,z:0}).pan>0);
   assert.ok(Number.isFinite(relativeAudio(driver,{x:0,z:0,speed:0}).doppler));
   assert.equal(MAX_PEER_VOICES,6);assert.equal(MAX_CROWD_VOICES,4);
 });
