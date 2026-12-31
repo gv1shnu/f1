@@ -7,6 +7,7 @@ import { LapTracker } from './race.js';
 import { normalizeAngle } from './protocol.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { surfaceMaps } from './surfaces.js';
+import { applyEconomyMaterials } from './graphics.js';
 
 // --- Tuning (arcade, not a sim) --------------------------------------------
 const MAX_SPEED = 92; // m/s on track (~330 km/h)
@@ -179,7 +180,7 @@ export class Car {
 
 // --- F1 car mesh factory ----------------------------------------------------
 // A stylised open-wheel car built from primitives (no external model needed).
-function buildCarMesh(colorHex) {
+function buildCarMesh(colorHex, lowPower = false) {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshPhysicalMaterial({
     color: colorHex,
@@ -197,26 +198,26 @@ function buildCarMesh(colorHex) {
 
   // Monocoque / nose
   const chassis = new THREE.Mesh(
-    new RoundedBoxGeometry(1.1, 0.45, 4.4, 5, .19),
+    new RoundedBoxGeometry(1.1, 0.45, 4.4, lowPower ? 1 : 5, .19),
     bodyMat,
   );
   chassis.position.y = 0.45;
   chassis.castShadow = true;
   g.add(chassis);
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.6, 48, 4), bodyMat);
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.6, lowPower ? 12 : 48, lowPower ? 1 : 4), bodyMat);
   nose.rotation.x = -Math.PI / 2;
   nose.position.set(0, 0.42, 2.6);
   g.add(nose);
 
   // Cockpit + halo
   const cockpit = new THREE.Mesh(
-    new THREE.SphereGeometry(0.42, 40, 24, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.SphereGeometry(0.42, lowPower ? 12 : 40, lowPower ? 8 : 24, 0, Math.PI * 2, 0, Math.PI / 2),
     darkMat,
   );
   cockpit.position.set(0, 0.66, 0.1);
   g.add(cockpit);
   const halo = new THREE.Mesh(
-    new THREE.TorusGeometry(0.42, 0.05, 12, 48, Math.PI),
+    new THREE.TorusGeometry(0.42, 0.05, lowPower ? 6 : 12, lowPower ? 16 : 48, Math.PI),
     darkMat,
   );
   halo.rotation.x = Math.PI / 2;
@@ -224,10 +225,10 @@ function buildCarMesh(colorHex) {
   g.add(halo);
 
   // Front + rear wings
-  const fWing = new THREE.Mesh(new RoundedBoxGeometry(2.0, 0.08, 0.7, 4, .025), darkMat);
+  const fWing = new THREE.Mesh(new RoundedBoxGeometry(2.0, 0.08, 0.7, lowPower ? 1 : 4, .025), darkMat);
   fWing.position.set(0, 0.28, 3.1);
   g.add(fWing);
-  const rWing = new THREE.Mesh(new RoundedBoxGeometry(1.8, 0.5, 0.12, 4, .04), bodyMat);
+  const rWing = new THREE.Mesh(new RoundedBoxGeometry(1.8, 0.5, 0.12, lowPower ? 1 : 4, .04), bodyMat);
   rWing.position.set(0, 1.0, -2.2);
   g.add(rWing);
   const rWingTop = new THREE.Mesh(
@@ -239,15 +240,15 @@ function buildCarMesh(colorHex) {
 
   // Sidepods
   for (const s of [-1, 1]) {
-    const pod = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.4, 1.8, 5, .16), bodyMat);
+    const pod = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.4, 1.8, lowPower ? 1 : 5, .16), bodyMat);
     pod.position.set(s * 0.75, 0.42, -0.3);
     g.add(pod);
   }
 
   // Wheels
-  const wheelGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.5, 48, 4);
+  const wheelGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.5, lowPower ? 12 : 48, lowPower ? 1 : 4);
   const hubMat = new THREE.MeshStandardMaterial({ color: 0x343b42, metalness: .8, roughness: .45 });
-  const hubGeo = new THREE.CylinderGeometry(.255, .255, .51, 32);
+  const hubGeo = new THREE.CylinderGeometry(.255, .255, .51, lowPower ? 12 : 32);
   // Make each parent wheel steer its attached rim as a unit.
   const wheels = [];
   const positions = [
@@ -268,15 +269,18 @@ function buildCarMesh(colorHex) {
   }
   g.userData.frontWheels = [wheels[0], wheels[1]];
 
+  if (lowPower) applyEconomyMaterials(g);
   return g;
 }
 
-let carTemplate;
-export function createCarMesh(colorHex) {
-  if (!carTemplate) {
-    carTemplate = buildCarMesh('#e10600');
-    carTemplate.userData = {};
+const carTemplates = new Map();
+export function createCarMesh(colorHex, lowPower = false) {
+  if (!carTemplates.has(lowPower)) {
+    const template = buildCarMesh('#e10600', lowPower);
+    template.userData = {};
+    carTemplates.set(lowPower, template);
   }
+  const carTemplate = carTemplates.get(lowPower);
   const mesh = carTemplate.clone(true);
   const body = carTemplate.children[0].material.clone();
   body.color.set(colorHex);

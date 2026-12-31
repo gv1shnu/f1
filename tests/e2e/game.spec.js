@@ -105,13 +105,20 @@ test('GPU resources plateau after 100 join/rename/leave cycles', async ({
       bot.send(
         JSON.stringify({
           type: 'state',
-          state: { x: pose.x, z: pose.z, h: 0, s: 0, v: 0, seq: 1, reset: 0 },
+          state: {
+            x: pose.x + Math.sin(pose.heading) * 12,
+            z: pose.z + Math.cos(pose.heading) * 12,
+            h: pose.heading, s: 0, v: 0, seq: 1, reset: 0,
+          },
         }),
       );
       bot.send(JSON.stringify({ type: 'name', name: `First${i}` }));
       await expect(page.locator('#leaderboard')).toContainText(`First${i}`);
+      // Do not let decoupled HUD updates bypass actual GPU rendering during churn.
+      await page.waitForFunction(name => window.__renderedPeerNames?.includes(name), `First${i}`, { timeout: 5000 });
       bot.send(JSON.stringify({ type: 'name', name: `Renamed${i}` }));
       await expect(page.locator('#leaderboard')).toContainText(`Renamed${i}`);
+      await page.waitForFunction(name => window.__renderedPeerNames?.includes(name), `Renamed${i}`, { timeout: 5000 });
       bot.close();
       await expect(page.locator('#onlineCount')).toHaveText('1');
     }

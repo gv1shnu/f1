@@ -6,13 +6,15 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { seededRandom, surfaceMaps } from './surfaces.js';
 import { Grandstand } from './crowd.js';
+import { applyEconomyMaterials } from './graphics.js';
 
 import { Circuit, TRACK_HALF_WIDTH } from './circuit.js';
 export { TRACK_HALF_WIDTH } from './circuit.js';
 const KERB_WIDTH = 1.4;
 export class Track extends Circuit {
-  constructor() {
+  constructor(lowPower = false) {
     super();
+    this.lowPower = lowPower;
     this.group = new THREE.Group();
     this.stands = [];
     this.spectatorCount = 0;
@@ -21,6 +23,7 @@ export class Track extends Circuit {
     this._buildKerbs();
     this._buildScenery();
     this._buildGridDetails();
+    if (lowPower) applyEconomyMaterials(this.group);
   }
 
   // ---- Geometry ------------------------------------------------------------
@@ -238,11 +241,11 @@ export class Track extends Circuit {
       if (positions.some(([x,z]) => Math.hypot(sx-x,sz-z) < 32)) continue;
       // Conservative clearance for the full footprint, including its roof.
       if (this._distToTrack(sx, sz) < TRACK_HALF_WIDTH + 15) continue;
-      const stand = new Grandstand(Math.floor(rand() * 1e9));
+      const stand = new Grandstand(Math.floor(rand() * 1e9), 8, 36, this.lowPower);
       stand.group.position.set(sx, 0, sz);
       // Its open front (-Z) faces the track.
       stand.group.rotation.y = Math.atan2(sx-p.x, sz-p.z);
-      stand.update(0);
+      if (!this.lowPower) stand.update(0);
       this.group.add(stand.group);
       this.stands.push(stand);
       this.spectatorCount += stand.fans.length;
@@ -251,17 +254,19 @@ export class Track extends Circuit {
     // Distant tree ring for depth.
     const treeMat = new THREE.MeshStandardMaterial({ color: 0x1f3d24, roughness: 1 });
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1a, roughness: 1 });
-    for (let a = 0; a < Math.PI * 2; a += 0.14) {
-      const r = 360 + rand() * 120;
-      const cx = 120 + Math.cos(a) * r;
-      const cz = -30 + Math.sin(a) * r;
-      const h = 6 + rand() * 6;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, h * 0.4), trunkMat);
-      trunk.position.set(cx, h * 0.2, cz);
-      const crown = new THREE.Mesh(new THREE.ConeGeometry(2.5 + rand() * 1.5, h, 7), treeMat);
-      crown.position.set(cx, h * 0.6, cz);
-      this.group.add(trunk, crown);
+    const trees = [];
+    for (let a = 0; a < Math.PI * 2; a += .14) {
+      const r = 360 + rand() * 120, cx = 120 + Math.cos(a) * r, cz = -30 + Math.sin(a) * r;
+      trees.push({x:cx,z:cz,h:6 + rand() * 6,r:2.5 + rand() * 1.5});
     }
+    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(.4,.6,1,8), trunkMat, trees.length);
+    const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(1,1,7), treeMat, trees.length);
+    const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scale = new THREE.Vector3();
+    trees.forEach((tree,i) => {
+      trunks.setMatrixAt(i,matrix.compose(pos.set(tree.x,tree.h*.2,tree.z),quat,scale.set(1,tree.h*.4,1)));
+      crowns.setMatrixAt(i,matrix.compose(pos.set(tree.x,tree.h*.6,tree.z),quat,scale.set(tree.r,tree.h,tree.r)));
+    });
+    this.group.add(trunks,crowns);
   }
 
   _buildGridDetails() {
@@ -297,33 +302,26 @@ export class Track extends Circuit {
     }
     this.group.add(gate);
     // Grid box outlines align with the existing physical start poses.
+    const marks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),white,48);
+    const poseObject = new THREE.Object3D(), stripe = new THREE.Object3D();
+    const matrix = new THREE.Matrix4();
+    stripe.rotation.x = -Math.PI/2;
+    let index = 0;
     for(let slot=0;slot<16;slot++) {
       const pose=this.startPose(slot);
-      const grid = new THREE.Group();
-      grid.position.set(pose.position.x,.048,pose.position.z);
-      grid.rotation.y=pose.heading;
-      const stripe=(w,l,x,z)=>{
-        const m=new THREE.Mesh(new THREE.PlaneGeometry(w,l),white);
-        m.rotation.x=-Math.PI/2;m.position.set(x,0,z);grid.add(m);
-      };
-      stripe(2.4,.12,0,2.3);
-      stripe(.12,4.6,-1.2,0);
-      stripe(.12,4.6,1.2,0);
-      this.group.add(grid);
+      poseObject.position.set(pose.position.x,.048,pose.position.z);
+      poseObject.rotation.y=pose.heading;poseObject.updateMatrix();
+      for (const [w,l,x,z] of [[2.4,.12,0,2.3],[.12,4.6,-1.2,0],[.12,4.6,1.2,0]]) {
+        stripe.scale.set(w,l,1);
+        stripe.position.set(x,0,z);stripe.updateMatrix();
+        marks.setMatrixAt(index++,matrix.multiplyMatrices(poseObject.matrix,stripe.matrix));
+      }
     }
+    this.group.add(marks);
   }
 
   // ---- Sunset sky + lighting ----------------------------------------------
   addSky(scene, renderer) {
-    const sky = new Sky();
-    sky.scale.setScalar(4500);
-    scene.add(sky);
-    const u = sky.material.uniforms;
-    // Clear bright daytime sky.
-    u.turbidity.value = 4;
-    u.rayleigh.value = 1.1;
-    u.mieCoefficient.value = 0.005;
-    u.mieDirectionalG.value = 0.8;
 
     // High sun for full daylight.
     const sun = new THREE.Vector3();
@@ -332,9 +330,20 @@ export class Track extends Circuit {
     const phi = THREE.MathUtils.degToRad(90 - elevation);
     const theta = THREE.MathUtils.degToRad(azimuth);
     sun.setFromSphericalCoords(1, phi, theta);
-    u.sunPosition.value.copy(sun);
-
     scene.fog = new THREE.FogExp2(0xcfe0ef, 0.0009);
+    if (this.lowPower) {
+      scene.background = new THREE.Color(0xb4d0eb);
+      return { sky: null, sun };
+    }
+    const sky = new Sky();
+    sky.scale.setScalar(4500);
+    scene.add(sky);
+    const u = sky.material.uniforms;
+    u.turbidity.value = 4;
+    u.rayleigh.value = 1.1;
+    u.mieCoefficient.value = .005;
+    u.mieDirectionalG.value = .8;
+    u.sunPosition.value.copy(sun);
     // Prefilter the procedural daylight sky for physically plausible reflections.
     const envScene = new THREE.Scene();
     const envSky = sky.clone();
@@ -353,7 +362,7 @@ export class Track extends Circuit {
 
     const dir = new THREE.DirectionalLight(0xfff4e2, 3.0);
     dir.position.copy(sun).multiplyScalar(110);
-    dir.castShadow = true;
+    dir.castShadow = !lowPower;
     dir.shadow.mapSize.set(lowPower ? 512 : 2048, lowPower ? 512 : 2048);
     const d = 58;
     dir.shadow.camera.left = -d; dir.shadow.camera.right = d;
@@ -378,12 +387,14 @@ export class Track extends Circuit {
     const target = this.sunLight.target.position;
     target.set(Math.round(position.x / step) * step, 0, Math.round(position.z / step) * step);
     this.sunLight.position.copy(this.sunDirection).multiplyScalar(110).add(target);
-    if (now - this.lastCrowdUpdate < 100) return;
+    if (now - this.lastCrowdUpdate < (this.lowPower ? 350 : 100)) return;
     this.lastCrowdUpdate = now;
     for (const stand of this.stands) {
       const distance = stand.group.position.distanceTo(position);
+      stand.group.visible = !this.lowPower || distance < 165;
       stand.setDetail(distance);
-      if (distance < 140) stand.update(now / 1000);
+      if (stand.group.visible && distance < (this.lowPower ? 65 : 140))
+        stand.update(now / 1000);
     }
   }
 

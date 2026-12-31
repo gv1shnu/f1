@@ -44,6 +44,8 @@ Three.js renders the circuit and cars. The browser runs local physics, and the N
 
 The single circuit is unchanged for physics and lap timing. Its visuals use seeded procedural albedo, normal, roughness and micro-ambient-occlusion textures, environment reflections, a player-following directional shadow frustum, detailed rounded vehicle geometry, and tiered grandstands with independently animated spectators. Spectators are cosmetic, locally rendered and never use multiplayer slots. They are animated at 10 Hz near the car to limit CPU usage. The cockpit is the default camera; the other views remain available with C.
 
+On software or constrained GPUs the game automatically selects economical rendering: simplified crowd and vehicle meshes, albedo-textured lighting, no real-time shadow pass, reduced resolution and frame submission frequency. The full PBR scene remains available on capable GPUs. Use `?quality=high` or `?quality=low` to override the selection. Both modes retain the same circuit, spectators, physics and 20 Hz multiplayer protocol; simulation and HUD/network updates are independent of rendering cadence.
+
 The AO is texture-based, not screen-space or ray-traced ambient occlusion. All graphics are generated from code rather than scanned materials or licensed CAD models.
 
 ## Known limits

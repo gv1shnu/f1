@@ -11,6 +11,9 @@ const headGeo = new THREE.SphereGeometry(.126, 9, 6);
 const armGeo = new THREE.CylinderGeometry(.061, .052, .38, 6);
 armGeo.translate(0, .19, 0);
 const legGeo = new THREE.CylinderGeometry(.077, .065, .46, 6);
+const lowBody = new THREE.BoxGeometry(.34,.55,.25);
+const lowHead = new THREE.OctahedronGeometry(.135);
+const lowArm = new THREE.BoxGeometry(.10,.38,.10).translate(0,.19,0);
 const box = (w, h, d, material, x, y, z) => {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
   mesh.position.set(x, y, z); mesh.receiveShadow = true;
@@ -27,7 +30,8 @@ const steel = new THREE.MeshStandardMaterial({ color: 0x65727b, metalness: .55, 
 const bench = new THREE.MeshStandardMaterial({ color: 0x43484c, roughness: .8 });
 
 export class Grandstand {
-  constructor(seed, rows = 8, columns = 36) {
+  constructor(seed, rows = 8, columns = 36, lowPower = false) {
+    this.lowPower = lowPower;
     const random = seededRandom(seed);
     this.group = new THREE.Group();
     this.fans = [];
@@ -53,11 +57,11 @@ export class Grandstand {
     steps.castShadow = true; steps.receiveShadow = true; benches.receiveShadow = true;
     this.group.add(steps, benches);
     const n = fans.length;
-    const torso = new THREE.InstancedMesh(bodyGeo, mat, n);
-    const heads = new THREE.InstancedMesh(headGeo, mat, n);
+    const torso = new THREE.InstancedMesh(lowPower ? lowBody : bodyGeo, mat, n);
+    const heads = new THREE.InstancedMesh(lowPower ? lowHead : headGeo, mat, n);
     const legs = new THREE.InstancedMesh(legGeo, mat, n * 2);
     this.legs = legs; this.heads = heads;
-    this.arms = new THREE.InstancedMesh(armGeo, mat, n * 2);
+    this.arms = new THREE.InstancedMesh(lowPower ? lowArm : armGeo, mat, n * 2);
     this.arms.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     fans.forEach((f, i) => {
       instance(torso, i, f.x, f.y + .94 * f.size, f.z, f.size, f.shirt);
@@ -88,9 +92,9 @@ export class Grandstand {
     this.group.add(box(this.width, .09, .12, steel, 0, 1.2, front - .48));
   }
   setDetail(distance) {
-    this.legs.visible = distance < 85;
-    this.arms.visible = distance < 140;
-    this.heads.visible = distance < 210;
+    this.legs.visible = !this.lowPower && distance < 85;
+    this.arms.visible = distance < (this.lowPower ? 65 : 140);
+    this.heads.visible = distance < (this.lowPower ? 100 : 210);
   }
   update(time) {
     for (let i = 0; i < this.fans.length; i++) {

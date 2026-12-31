@@ -7,6 +7,7 @@ import { Network } from './network.js';
 import { HUD } from './hud.js';
 import { GameAudio } from './audio.js';
 import { buildCockpit } from './cockpit.js';
+import { chooseQuality, renderInterval } from './graphics.js';
 
 import { FixedStep } from './race.js';
 import { SnapshotBuffer } from './snapshots.js';
@@ -18,16 +19,28 @@ const MAX_KMH = 331;
 // Renderer + scene
 // ---------------------------------------------------------------------------
 const canvas = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+// Choose quality before constructing the full scene. Disable MSAA for
+// software rendering; high quality still uses the original PBR pipeline.
+const requestedQuality = new URLSearchParams(location.search).get('quality') || 'auto';
+const contextOptions = { antialias: requestedQuality === 'high' || (requestedQuality !== 'low' && navigator.hardwareConcurrency > 4) };
+const context = canvas.getContext('webgl2', contextOptions) ||
+  canvas.getContext('webgl', contextOptions);
+if (!context) throw new Error('WebGL is unavailable');
+const gpuInfo = context.getExtension('WEBGL_debug_renderer_info');
+const gpuName = gpuInfo ? context.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL) : '';
+const quality = chooseQuality({
+  requested: requestedQuality,
+  renderer: gpuName || '', cores: navigator.hardwareConcurrency,
+});
+const lowPower = quality === 'low';
+const renderer = new THREE.WebGLRenderer({ canvas, context });
 const gl = renderer.getContext();
-const gpuInfo = gl.getExtension('WEBGL_debug_renderer_info');
-const lowPower = gpuInfo && /swiftshader|llvmpipe|software/i.test(gl.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL));
 const maxPixelRatio = Math.min(devicePixelRatio, 1.5);
-let renderScale = lowPower ? .55 : maxPixelRatio;
+let renderScale = lowPower ? .5 : maxPixelRatio;
 renderer.setPixelRatio(renderScale);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !lowPower;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = !lowPower;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -41,12 +54,13 @@ const camera = new THREE.PerspectiveCamera(
   6000,
 );
 
-const track = new Track();
+const track = new Track(lowPower);
 scene.add(track.group);
 if (location.hash === '#debug') {
   window.__scene = scene;
   window.__camera = camera;
   window.__captureFrame = () => { renderer.render(scene, camera); return canvas.toDataURL('image/png'); };
+  window.__renderedPeerNames = [];
 }
 const { sun } = track.addSky(scene, renderer);
 track.addLights(scene, sun, lowPower);
@@ -56,7 +70,7 @@ track.addLights(scene, sun, lowPower);
 // ---------------------------------------------------------------------------
 let localColor = '#e10600';
 let car = new Car(track, Math.floor(Math.random() * 6));
-const localMesh = createCarMesh(localColor);
+const localMesh = createCarMesh(localColor, lowPower);
 scene.add(localMesh);
 
 // ---------------------------------------------------------------------------
@@ -68,7 +82,7 @@ const cockpit = new THREE.Group();
 camera.add(cockpit);
 scene.add(camera);
 
-const { wheel, paint: cockpitPaint } = buildCockpit(cockpit, localColor);
+const { wheel, paint: cockpitPaint } = buildCockpit(cockpit, localColor, lowPower);
 
 // Live display on the wheel (gear + speed), drawn to a canvas texture.
 const dashCanvas = document.createElement('canvas');
@@ -159,6 +173,7 @@ const net = new Network();
 const hud = new HUD();
 const audio = new GameAudio();
 const MAX_SPEED_MS = 92; // keep in sync with car.js MAX_SPEED for audio scaling
+const drawnPeerNames = new Set();
 const remotes = new Map(); // id -> { mesh, label, target:{x,z,h,s}, name, color, kmh, lap }
 
 function makeLabel(text, color) {
@@ -196,7 +211,7 @@ function roundRect(ctx, x, y, w, h, r) {
 
 function addRemote(id, color, name, state) {
   if (remotes.has(id)) return;
-  const mesh = createCarMesh(color);
+  const mesh = createCarMesh(color, lowPower);
   const label = makeLabel(name || `P${id}`, color);
   mesh.add(label);
   scene.add(mesh);
@@ -217,6 +232,7 @@ function addRemote(id, color, name, state) {
     r.lap = state.lap || 1;
   }
   mesh.visible = !!state;
+  if (location.hash === '#debug') label.onBeforeRender = () => drawnPeerNames.add(r.name);
   remotes.set(id, r);
 }
 
@@ -298,7 +314,6 @@ let __fpsAccum = 0,
   __fpsFrames = 0;
 
 const stepper = new FixedStep();
-let lastShadow = -Infinity;
 let lastHUD = 0,
   lastBoard = 0,
   dashKey = '';
@@ -332,8 +347,8 @@ addEventListener('pagehide', () => net.stop());
 addEventListener('pageshow', (event) => {
   if (event.persisted && running) net.connect();
 });
-function loop(now) {
-  requestAnimationFrame(loop);
+function updateGame() {
+  const now = performance.now();
   const elapsed = Math.max(0, (now - last) / 1000);
   last = now;
   if (!running || document.hidden) return;
@@ -344,70 +359,10 @@ function loop(now) {
       offtrackEl.hidden = !drive.offTrack;
       if (drive.respawned) hud.flash('↺ BACK ON TRACK', 1000);
     });
-    wheel.rotation.z = -car.steer * 1.6;
-    localMesh.userData.frontWheels.forEach(
-      (w) => (w.rotation.y = car.steer * 0.5),
-    );
-    localMesh.position.set(car.pos.x, 0, car.pos.z);
-    localMesh.rotation.y = car.heading;
-    updateCamera();
-    track.updateVisuals(now, car.pos);
-    if (lowPower && now - lastShadow > 450) {
-      renderer.shadowMap.needsUpdate = true;
-      lastShadow = now;
-    }
-    const key = `${car.gear}:${car.kmh}`;
-    if (cockpit.visible && key !== dashKey) {
-      drawDash();
-      dashKey = key;
-    }
-    for (const r of remotes.values()) {
-      const state = r.buffer.sample(now);
-      if (!state) continue;
-      r.mesh.position.set(state.x, 0, state.z);
-      r.mesh.rotation.y = state.h;
-      r.mesh.userData.frontWheels.forEach(
-        (w) => (w.rotation.y = state.s * 0.5),
-      );
-    }
     audio.update(
       Math.min(1, Math.abs(car.speed) / MAX_SPEED_MS),
       input.throttle,
     );
-    __fpsAccum += elapsed;
-    __fpsFrames++;
-    if (!diagnostics.hidden) frameIntervals.push(elapsed * 1000);
-    if (__fpsAccum >= 1) {
-      fpsEl.textContent = `${Math.round(__fpsFrames / __fpsAccum)} FPS`;
-      if (!diagnostics.hidden) {
-        const sorted = frameIntervals.slice().sort((a, b) => a - b);
-        diagnostics.textContent = JSON.stringify({
-          mode: CAM[camMode],
-          frameMeanMs: (__fpsAccum * 1000) / __fpsFrames,
-          frameP95Ms: sorted[Math.floor(sorted.length * 0.95)],
-          calls: renderer.info.render.calls,
-          geometries: renderer.info.memory.geometries,
-          textures: renderer.info.memory.textures,
-          remotes: remotes.size,
-          renderScale,
-          spectators: track.spectatorCount,
-          grandstands: track.stands.length,
-          x: car.pos.x,
-          z: car.pos.z,
-          connected: net.connected,
-          audioReady: audio.ready,
-        });
-      }
-      // Keep the physics independent of renderer resolution on slower GPUs.
-      if (__fpsFrames / __fpsAccum < 25 && renderScale > .55) {
-        renderScale = Math.max(.55, renderScale * .85);
-        renderer.setPixelRatio(renderScale);
-        renderer.setSize(innerWidth, innerHeight);
-      }
-      __fpsAccum = 0;
-      __fpsFrames = 0;
-      frameIntervals = [];
-    }
     if (now - lastHUD >= 50) {
       hud.update(car, MAX_KMH);
       lastHUD = now;
@@ -416,7 +371,7 @@ function loop(now) {
       hud.flash(
         car.lastLap === car.bestLap ? '⚡ FASTEST LAP' : 'LAP COMPLETE',
       );
-    if (now - lastBoard >= 100) {
+    if (now - lastBoard >= 75) {
       const board = [
         {
           id: net.id || 0,
@@ -438,7 +393,95 @@ function loop(now) {
       lastBoard = now;
     }
     net.sendState(() => car.netState(), now);
+  } catch (err) {
+    console.error(err);
+    running = false;
+    clearInput();
+    net.stop();
+    document.getElementById('fatal').hidden = false;
+  }
+}
+// Simulation/network clock remains responsive even when render cadence is
+// intentionally reduced. The fixed-step accumulator preserves physics rates.
+setInterval(updateGame, 1000 / 60);
+let lastRender = -Infinity;
+let contextLost = false;
+canvas.addEventListener('webglcontextlost', event => {
+  event.preventDefault();
+  contextLost = true;
+});
+canvas.addEventListener('webglcontextrestored', () => { contextLost = false; lastRender = -Infinity; });
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (!running || document.hidden || contextLost || gl.isContextLost()) return;
+  const moving = Math.abs(car.speed) > .1 || input.throttle || input.brake ||
+    [...remotes.values()].some(r => r.kmh > 0);
+  if (now - lastRender < renderInterval(quality, moving)) return;
+  const elapsed = Number.isFinite(lastRender) ? Math.max(0, (now - lastRender) / 1000) : 0;
+  lastRender = now;
+  try {
+    wheel.rotation.z = -car.steer * 1.6;
+    localMesh.userData.frontWheels.forEach(
+      (w) => (w.rotation.y = car.steer * 0.5),
+    );
+    localMesh.position.set(car.pos.x, 0, car.pos.z);
+    localMesh.rotation.y = car.heading;
+    updateCamera();
+    track.updateVisuals(now, car.pos);
+    const key = `${car.gear}:${car.kmh}`;
+    if (cockpit.visible && key !== dashKey) {
+      drawDash();
+      dashKey = key;
+    }
+    for (const r of remotes.values()) {
+      const state = r.buffer.sample(now);
+      if (!state) continue;
+      r.mesh.position.set(state.x, 0, state.z);
+      r.mesh.rotation.y = state.h;
+      r.mesh.userData.frontWheels.forEach(
+        (w) => (w.rotation.y = state.s * 0.5),
+      );
+    }
+    drawnPeerNames.clear();
     renderer.render(scene, camera);
+    if (!diagnostics.hidden) window.__renderedPeerNames = [...drawnPeerNames];
+    __fpsAccum += elapsed;
+    __fpsFrames++;
+    if (!diagnostics.hidden) frameIntervals.push(elapsed * 1000);
+    if (__fpsAccum >= 1) {
+      fpsEl.textContent = `${Math.round(__fpsFrames / __fpsAccum)} FPS`;
+      if (!diagnostics.hidden) {
+        const sorted = frameIntervals.slice().sort((a, b) => a - b);
+        diagnostics.textContent = JSON.stringify({
+          mode: CAM[camMode],
+          frameMeanMs: (__fpsAccum * 1000) / __fpsFrames,
+          frameP95Ms: sorted[Math.floor(sorted.length * 0.95)],
+          calls: renderer.info.render.calls,
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures,
+          remotes: remotes.size,
+          renderScale,
+          quality,
+          spectators: track.spectatorCount,
+          grandstands: track.stands.length,
+          x: car.pos.x,
+          z: car.pos.z,
+          heading: car.heading,
+          connected: net.connected,
+          audioReady: audio.ready,
+        });
+      }
+      // Keep the physics independent of renderer resolution on slower GPUs.
+      if (!lowPower && __fpsFrames / __fpsAccum < 25 && renderScale > .55) {
+        renderScale = Math.max(.55, renderScale * .85);
+        renderer.setPixelRatio(renderScale);
+        renderer.setSize(innerWidth, innerHeight);
+      }
+      __fpsAccum = 0;
+      __fpsFrames = 0;
+      frameIntervals = [];
+    }
   } catch (err) {
     console.error(err);
     running = false;

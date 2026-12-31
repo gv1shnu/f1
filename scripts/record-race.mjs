@@ -21,8 +21,8 @@ main = main.replace(
   'const drive = simulation.update(dt);',
 );
 main = main.replace(
-  'renderer.render(scene, camera);',
-  'renderer.render(scene, camera);\n    simulation.frame(now);',
+  '    renderer.render(scene, camera);\n    if (!diagnostics.hidden)',
+  '    renderer.render(scene, camera);\n    simulation.frame(now);\n    if (!diagnostics.hidden)',
 );
 main = main.replace(
   'nameInput.value = `Driver${Math.floor(Math.random() * 900 + 100)}`;',

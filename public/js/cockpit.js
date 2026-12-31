@@ -1,23 +1,57 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surfaceMaps } from './surfaces.js';
+import { applyEconomyMaterials, economyMaterial } from './graphics.js';
 
 export const carbonMaterial = () => new THREE.MeshStandardMaterial({
   ...surfaceMaps('carbon', 3, 3), roughness: .87, metalness: .28,
   normalScale: new THREE.Vector2(.26, .26),
 });
-const rounded = (w,h,d,r=.05) => new RoundedBoxGeometry(w,h,d,4,r);
 function mesh(parent, geometry, material, x,y,z) {
   const m = new THREE.Mesh(geometry, material);
   m.position.set(x,y,z); m.receiveShadow = true; parent.add(m); return m;
 }
-function tube(parent, points, radius, material) {
+function makeTube(parent, points, radius, material, lowPower) {
   const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
-  return mesh(parent, new THREE.TubeGeometry(curve, 64, radius, 12, false), material,0,0,0);
+  return mesh(parent, new THREE.TubeGeometry(curve, lowPower ? 20 : 64, radius, lowPower ? 6 : 12, false), material,0,0,0);
+}
+
+
+// Combine static pieces sharing the same material; keep the wheel as a
+// separate transform so the driver's steering animation is unchanged.
+function batchStatic(parent) {
+  const groups = new Map();
+  for (const object of parent.children) {
+    if (!object.isMesh) continue;
+    if (!groups.has(object.material)) groups.set(object.material, []);
+    groups.get(object.material).push(object);
+  }
+  for (const [material, objects] of groups) {
+    if (objects.length < 2) continue;
+    const chunks = objects.map(object => {
+      object.updateMatrix();
+      const geometry = object.geometry.index ? object.geometry.toNonIndexed() : object.geometry.clone();
+      geometry.applyMatrix4(object.matrix);
+      return geometry;
+    });
+    const merged = mergeGeometries(chunks);
+    chunks.forEach(g => g.dispose());
+    if (!merged) continue;
+    const combined = new THREE.Mesh(merged,material);
+    combined.receiveShadow = true;
+    for (const object of objects) {
+      parent.remove(object);
+      object.geometry.dispose();
+    }
+    parent.add(combined);
+  }
 }
 
 // Original driver-eye geometry in camera space. No broadcast-camera offset.
-export function buildCockpit(parent, paintColor) {
+export function buildCockpit(parent, paintColor, lowPower = false) {
+  const rounded = (w,h,d,r=.05) => new RoundedBoxGeometry(w,h,d,lowPower ? 1 : 4,r);
+  const tube = (parent, points, radius, material) => makeTube(parent,points,radius,material,lowPower);
   const carbon = carbonMaterial();
   const rubber = new THREE.MeshStandardMaterial({ ...surfaceMaps('rubber', 2,2),
     roughness: 1, normalScale: new THREE.Vector2(.26,.26) });
@@ -33,9 +67,9 @@ export function buildCockpit(parent, paintColor) {
     const tub = mesh(parent, rounded(.30,.25,1.85,.10), paint, side*.55,-.73,-1.1);
     tub.rotation.y = side*.11;
     mesh(parent, rounded(.17,.13,1.12,.06), carbon,side*.38,-.58,-1.23);
-    const tyre = mesh(parent,new THREE.CylinderGeometry(.36,.36,.31,48,4),rubber,side*.92,-.69,-2.25);
+    const tyre = mesh(parent,new THREE.CylinderGeometry(.36,.36,.31,lowPower ? 16 : 48,lowPower ? 1 : 4),rubber,side*.92,-.69,-2.25);
     tyre.rotation.z = Math.PI/2;
-    const hub = mesh(parent,new THREE.CylinderGeometry(.215,.215,.32,40),black,side*.92,-.69,-2.25);
+    const hub = mesh(parent,new THREE.CylinderGeometry(.215,.215,.32,lowPower ? 16 : 40),black,side*.92,-.69,-2.25);
     hub.rotation.z = Math.PI/2;
     tube(parent,[[side*.18,-.68,-1.65],[side*.48,-.65,-1.98],[side*.85,-.66,-2.24]],.035,carbon);
     tube(parent,[[side*.20,-.78,-2.45],[side*.55,-.76,-2.24],[side*.86,-.72,-2.24]],.035,carbon);
@@ -67,5 +101,8 @@ export function buildCockpit(parent, paintColor) {
     const m = mesh(wheel,new THREE.CylinderGeometry(.018,.018,.018,12),metal,(i-2)*.055,-.075,.053);
     m.rotation.x = Math.PI/2;
   }
-  return { wheel, paint };
+  batchStatic(parent);
+  batchStatic(wheel);
+  if (lowPower) applyEconomyMaterials(parent);
+  return { wheel, paint: lowPower ? economyMaterial(paint) : paint };
 }

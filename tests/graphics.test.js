@@ -5,6 +5,7 @@ import { surfaceMaps, seededRandom } from '../public/js/surfaces.js';
 import { Grandstand } from '../public/js/crowd.js';
 import { Track } from '../public/js/track.js';
 import { buildCockpit } from '../public/js/cockpit.js';
+import { chooseQuality, economyMaterial, renderInterval } from '../public/js/graphics.js';
 
 test('procedural PBR materials are reusable, finite and use correct color spaces', () => {
   const maps = surfaceMaps('asphalt', 4, 3);
@@ -45,8 +46,33 @@ test('one circuit has thousands of spectators clear of the driving surface', () 
     const {wheel,paint} = buildCockpit(parent, '#a02222');
     assert.equal(wheel.parent,parent);
     assert.ok(paint.isMeshPhysicalMaterial);
-    assert.ok(parent.children.length > 15);
+    assert.ok(parent.children.some(o => o.isMesh && o.geometry.attributes.position.count > 1000));
   } finally {
     globalThis.document = old;
   }
+});
+
+test('software and unknown GPUs select economical graphics without altering race logic', () => {
+  for (const renderer of ['ANGLE (Google, SwiftShader)', 'llvmpipe', 'softpipe', ''])
+    assert.equal(chooseQuality({renderer, cores: 16}), 'low');
+  assert.equal(chooseQuality({renderer:'NVIDIA RTX 3080',cores:16}), 'high');
+  assert.equal(chooseQuality({requested:'high',renderer:'SwiftShader'}),'high');
+  assert.equal(chooseQuality({requested:'low',renderer:'NVIDIA',cores:16}),'low');
+  assert.equal(renderInterval('high',true),0);
+  assert.ok(renderInterval('low',false) > renderInterval('low',true));
+  const original = new THREE.MeshPhysicalMaterial({color:'#b21818',roughness:.4});
+  const cheap = economyMaterial(original);
+  assert.ok(cheap.isMeshLambertMaterial);
+  assert.equal(cheap.color.getHex(),original.color.getHex());
+  assert.equal(economyMaterial(original),cheap);
+  assert.ok(original.isMeshPhysicalMaterial);
+});
+test('economy crowd keeps the same population while reducing mesh complexity', () => {
+  const high = new Grandstand(42), low = new Grandstand(42,8,36,true);
+  assert.equal(high.fans.length,low.fans.length);
+  assert.ok(low.arms.geometry.attributes.position.count < high.arms.geometry.attributes.position.count);
+  low.setDetail(80);
+  assert.equal(low.arms.visible,false);
+  low.setDetail(25);
+  assert.equal(low.arms.visible,true);
 });
