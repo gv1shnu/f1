@@ -45,6 +45,9 @@ test('boot, names, driving, cameras, respawn, join/leave, disconnect and reconne
     await expect.poll(() => page.evaluate(() => window.__realism?.surfaceStatus.loaded), { timeout: 30000 }).toBe(9);
     await expect.poll(() => page.evaluate(() => window.__realism?.assetState.sky), { timeout: 30000 }).toBe(true);
     await expect.poll(() => page.evaluate(() => window.__realism?.assetState.trees), { timeout: 30000 }).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.__audio?.assets.crowd && window.__audio.assets.engine >= 1), { timeout: 30000 }).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.__audio?.crowds.size), { timeout: 30000 }).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.__audio.crowds.size)).toBeLessThanOrEqual(4);
     await expect(page.locator('#offtrack')).toBeHidden();
     await expect(page.locator('#lapTime')).toHaveText('CROSS START LINE');
     await page.keyboard.down('w');
@@ -61,6 +64,7 @@ test('boot, names, driving, cameras, respawn, join/leave, disconnect and reconne
     await expect(page.locator('#lapTime')).toHaveText('CROSS START LINE');
     await page.keyboard.press('m');
     await expect(page.locator('#flash')).toHaveText('🔇 MUTED');
+    expect(await page.evaluate(() => window.__audio.muted)).toBe(true);
     const other = await context.newPage();
     await other.goto(address);
     expect(game.wss.clients.size).toBe(1);

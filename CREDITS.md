@@ -19,12 +19,19 @@ three.js is pinned in the dependency lockfile and bundled into the client at bui
 
 | Asset | Source | License | Use |
 |-------|--------|---------|-----|
-| Engine recordings (`public/audio/engine.ogg` — "Ferrari Enzo", `engine_hi.ogg` — "Audi v10") | ["Car Engine Sounds" collection, Internet Archive](https://archive.org/details/car-engines) | [CC0 1.0 (Public Domain)](https://creativecommons.org/publicdomain/zero/1.0/) | Looped, pitch-shifted engine sound |
+| Engine recordings (`public/audio/engine.ogg` — "Ferrari Enzo", `engine_hi.ogg` — "Audi v10") | ["Car Engine Sounds" collection, Internet Archive](https://archive.org/details/car-engines) | [CC0 1.0 (Public Domain)](https://creativecommons.org/publicdomain/zero/1.0/) | Supporting engine texture layers (not genuine V6 recordings) |
+| Original hybrid race-engine texture (`public/audio/hybrid-engine.mp3`) | Generated for this project with OpenAI Sound | Original synthesized effect, not an authentic F1 team recording | RPM-driven engine texture |
+| Original grandstand cheer ambience (`public/audio/crowd.mp3`) | Generated for this project with OpenAI Sound | Original synthesized effect | Spatial crowd loops |
 | Wind / speed ambience | Procedurally synthesised with the Web Audio API (`public/js/audio.js`) | MIT (this project) | Rises with car speed |
 
-The engine samples are looped and their `playbackRate` is driven by the car's
-speed, so no per-RPM sample set is required. Drop-in replacement: swap the files
-in `public/audio/` (keep the names) to use your own CC0 engine loops.
+The engine recordings are blended with an original V6-inspired firing pulse
+model and an original generated hybrid racing-engine texture. The sound engine
+uses gear-dependent RPM, throttle, shift cuts, tyre scrub, kerb vibration,
+runoff noise, wind and turbo whistle. The four nearest grandstands and six
+nearest online opponents have independent distance attenuation and stereo pan;
+opponents use an approximate Doppler effect. There is no copyrighted music or
+licensed commercial-game audio. The car is arcade-physics-based, not a
+manufacturer-verified engine simulation.
 
 ## Procedurally generated in-repo (no external files)
 

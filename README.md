@@ -70,3 +70,13 @@ helmet hidden from their own view. Low mode uses a smaller car mesh and
 simplified lighting; `?quality=high` forces the full renderer. In debug mode
 (`#debug`), `window.__realism` reports asset loading and failures. One circuit
 and the 8,503 animated spectators remain unchanged.
+
+### Spatial racing audio
+
+The Web Audio mix starts on the Enter Grid gesture. Engine pitch is driven by
+gear-dependent RPM and a six-cylinder four-stroke firing model rather than a
+single speed loop. Throttle, gear cuts, tyre scrub, kerbs, runoff and wind are
+independent layers; four nearest cheering grandstands and six nearest opponents
+are distance-panned, and peer engines include Doppler shift. Cockpit mode has
+helmet-style filtering and a master compressor protects the mix. Press M to
+mute. Audio assets are served locally; see [CREDITS.md](CREDITS.md).

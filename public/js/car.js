@@ -29,6 +29,7 @@ export class Car {
     this.speed = 0; // m/s (signed)
     this.steer = 0; // -1..1 visual wheel angle
     this.trackIndex = start.index;
+    this.surfaceOffset = 0;
 
     this.race = new LapTracker(track.samples, start.index);
     this.resetSequence = 0;
@@ -130,6 +131,7 @@ export class Car {
     // --- Lap counting: crossing the start line (near index 3) forward ---
     const after = this.track.nearest(this.pos, this.trackIndex);
     this.trackIndex = after.index;
+    this.surfaceOffset = after.offset;
     const forward =
       this.speed *
         (Math.sin(this.heading) * after.tangent.x +
@@ -162,6 +164,7 @@ export class Car {
     this.speed = 0;
     this.steer = 0;
     this.trackIndex = near.index;
+    this.surfaceOffset = 0;
     this.invalidateLap();
   }
 

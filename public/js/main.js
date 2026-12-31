@@ -184,7 +184,8 @@ const input = {
 const net = new Network();
 const hud = new HUD();
 const audio = new GameAudio();
-const MAX_SPEED_MS = 92; // keep in sync with car.js MAX_SPEED for audio scaling
+if(location.hash==='#debug') window.__audio=audio;
+
 const drawnPeerNames = new Set();
 const remotes = new Map(); // id -> { mesh, label, target:{x,z,h,s}, name, color, kmh, lap }
 
@@ -297,6 +298,7 @@ net
     r.label.material.dispose();
     r.mesh.remove(r.label);
     disposeCarMesh(r.mesh);
+    audio.removePeer(id);
     remotes.delete(id);
   });
 function refreshLabel(r) {
@@ -372,10 +374,17 @@ function updateGame() {
       offtrackEl.hidden = !drive.offTrack;
       if (drive.respawned) hud.flash('↺ BACK ON TRACK', 1000);
     });
-    audio.update(
-      Math.min(1, Math.abs(car.speed) / MAX_SPEED_MS),
-      input.throttle,
-    );
+    // Interpolated network positions and physics-derived surface state drive audio
+    // even if software rendering is throttled.
+    audio.update({x:car.pos.x,z:car.pos.z,heading:car.heading,speed:car.speed,
+      gear:car.gear,steer:car.steer,offset:car.surfaceOffset,throttle:input.throttle,
+      brake:input.brake,handbrake:input.handbrake,mode:CAM[camMode]},
+      ()=>[...remotes].flatMap(([id,r])=>{
+        const p=r.buffer.sample(now);
+        if(!p)return [];
+        const speed=p.v/3.6;
+        return [{id,x:p.x,z:p.z,heading:p.h,speed,gear:speed<.3?'N':String(Math.min(8,1+Math.floor(p.v/42)))}];
+      }));
     if (now - lastHUD >= 50) {
       hud.update(car, MAX_KMH);
       lastHUD = now;
@@ -550,7 +559,7 @@ startBtn.addEventListener('click', () => {
   stepper.reset();
   document.activeElement?.blur();
   net.setName(playerName); // no-ops until the socket is open; 'ready' handler resends
-  audio.init().catch((err) => console.warn('Audio unavailable', err)); // needs a user gesture to start (autoplay policy)
+  audio.init(track.stands).catch((err) => console.warn('Audio unavailable', err)); // needs a user gesture to start (autoplay policy)
   startEl.classList.add('hidden');
   document.getElementById('hud').classList.remove('hidden');
   running = true;

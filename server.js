@@ -22,6 +22,7 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.ogg': 'audio/ogg',
+  '.mp3': 'audio/mpeg',
   '.json': 'application/json',
   '.png': 'image/png',
   '.webp': 'image/webp',
