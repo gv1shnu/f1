@@ -1,82 +1,110 @@
 # Browser Racer
 
-![JavaScript](https://img.shields.io/badge/javascript-browser%20%2B%20server-F7DF1E)
-![Three.js](https://img.shields.io/badge/three.js-3D-000000)
-![Multiplayer](https://img.shields.io/badge/multiplayer-WebSockets-8250DF)
-![Node.js](https://img.shields.io/badge/node.js-20%2B-5FA04E)
-![Docker](https://img.shields.io/badge/docker-ready-2496ED)
-![Tests](https://img.shields.io/badge/tests-Playwright-2EAD33)
+[![Game checks](https://github.com/gv1shnu/f1/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/gv1shnu/f1/actions/workflows/checks.yml)
+[![GitHub Pages](https://github.com/gv1shnu/f1/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/gv1shnu/f1/actions/workflows/pages.yml)
+![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933)
+![Three.js](https://img.shields.io/badge/Three.js-WebGL-000000)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A multiplayer browser racing game with one permanent circuit, driver-eye cockpit and alternate cameras, lap timing and engine audio. The circuit has procedural physically based materials, soft shadows and thousands of animated instanced spectators.
+A first-person, open-wheel multiplayer racing game built for the web. Drive one permanent circuit from the driver's actual eye position, with detailed car geometry, physically based materials, positional racing sounds and thousands of cheering spectators.
 
-**Play it:** [vishnugandarapu.in/f1](https://www.vishnugandarapu.in/f1/) (the multiplayer server is on free hosting, so it can take a minute to wake; you can practise offline meanwhile)
+**[Play in your browser](https://www.vishnugandarapu.in/f1/)** · [High-quality mode](https://www.vishnugandarapu.in/f1/?quality=high) · [Asset credits](CREDITS.md)
 
-![Cockpit view during a practice race](docs/browser-racer.png)
+![Actual gameplay from the deployed Browser Racer website](docs/gameplay-preview.gif)
 
-## Run locally
+*Gameplay captured from the running website in high-quality mode. GIF playback is silent; the game includes spatial audio. This 1280 × 720 GIF uses ten selected native-resolution gameplay frames in a five-second condensed loop; its playback rate is not an in-game hardware-GPU performance benchmark.*
 
-Install Node.js 20+ and run
+## Features
 
-```bash
+- One permanent circuit with lap tracking, ordered checkpoints, practice and multiplayer.
+- Physically positioned driver-eye cockpit camera (approximately 82 cm above the road), plus hood and chase views.
+- Detailed open-wheel GLB model, photographic HDR sky and CC0 surface textures, procedural albedo, normal, roughness and texture ambient occlusion, soft directional shadows and environment reflections.
+- 8,503 locally rendered animated spectators across 33 grandstands, with distance-aware animation.
+- Layered hybrid engine audio, RPM and gear changes, tyre scrub, kerbs, wind, crowd ambience and Doppler-shifted opponent engines.
+- Server-authoritative multiplayer physics, compact binary snapshots, local input prediction, reconciliation, remote-car interpolation and distance-based rendering.
+- Automatic quality selection and offline practice during connection interruptions.
+
+## Play locally
+
+Requires Node.js 20 or later.
+
+```sh
 npm ci
 npm start
 ```
 
-Open http://localhost:3000 and select **Enter the grid**. Open another tab to join the same room. Run `npm test` for unit tests and `npm run build` to build the client.
+Open [http://localhost:3000](http://localhost:3000). Select **Enter the grid**, then open another tab to join the same room. The server runs locally with no external multiplayer service required.
 
-## Controls
-
-| Key | Action |
+| Controls | Action |
 | --- | --- |
 | W / ↑ | Accelerate |
 | S / ↓ | Brake or reverse |
 | A / D or ← / → | Steer |
 | Space | Handbrake |
-| C | Cycle cameras |
-| R | Return to track |
-| M | Mute or unmute |
+| C | Cycle cockpit, hood and chase views |
+| R | Return to the track |
+| M | Mute / unmute |
 
-## How it works
+The public frontend is on GitHub Pages and the WebSocket service is on Render's free plan. The service can take time to wake; offline practice is available meanwhile.
 
-Three.js renders the circuit and cars. Online, the browser sends sequenced keyboard controls, not coordinates. The Node server advances the shared 60 Hz physics in three fixed steps per 20 Hz network tick, tracks laps itself, and broadcasts compact binary room snapshots. The browser predicts its own driving and reconciles unacknowledged input against server snapshots; opponents are interpolated using a 100 ms buffer. Offline practice runs the same physics locally. Cross the start line and complete the checkpoints in order to record a lap.
+## Multiplayer architecture
 
-## Graphics
+```mermaid
+flowchart LR
+  A["Browser: input + local prediction"] -->|"Sequenced keyboard controls"| B["Node.js / WebSocket server"]
+  B --> C["60 Hz authoritative physics + lap tracker"]
+  C -->|"20 Hz compact binary snapshots"| A
+  C -->|"Room snapshots"| D["Other drivers: 100 ms interpolation"]
+```
 
-The single circuit is unchanged for physics and lap timing. Its visuals use seeded procedural albedo, normal, roughness and micro-ambient-occlusion textures, environment reflections, a player-following directional shadow frustum, detailed rounded vehicle geometry, and tiered grandstands with independently animated spectators. Spectators are cosmetic, locally rendered and never use multiplayer slots. They are animated at 10 Hz near the car to limit CPU usage. The cockpit is the default camera; the other views remain available with C.
+- Default capacity: 16 drivers per room; separate rooms isolate players on the same circuit.
+- The server accepts controls, not client-supplied coordinates or lap times. It advances shared physics in three fixed steps per network tick.
+- Version 2 protocol: `/ws?v=2`. Binary snapshots are independently decodable, and clients replay unacknowledged inputs after server updates.
+- Opponent detail switches to economical geometry at 95 m and back to detailed geometry below 75 m. Vehicles beyond 260 m are culled visually; network state and proximity audio remain independent.
+- Reconnection, heartbeat, input validation, rate limiting and slow-client disconnection are built in.
 
-On software or constrained GPUs the game automatically selects economical rendering: simplified crowd and vehicle meshes, albedo-textured lighting, no real-time shadow pass, reduced resolution and frame submission frequency. The full PBR scene remains available on capable GPUs. Use `?quality=high` or `?quality=low` to override the selection. Both modes retain the same circuit, spectators, physics and 20 Hz multiplayer protocol; simulation and HUD/network updates are independent of rendering cadence.
+### Multiplayer benchmark
 
-The AO is texture-based, not screen-space or ray-traced ambient occlusion. Procedural meshes and materials are combined with freely licensed scanned surfaces and car/environment models (see CREDITS.md).
+Short local socket load tests (15 seconds for 16 players, 20 seconds for 64; four rooms of 16). Application-level outbound payload rates exclude transport overhead.
 
-## Known limits
+| Metric | 16 clients | 64 clients |
+| --- | ---: | ---: |
+| Previous JSON snapshot bandwidth | 6.6 Mbps | 26.7 Mbps |
+| Binary authoritative snapshot bandwidth | 2.2 Mbps | 8.8 Mbps |
+| New snapshot delivery P95 (localhost) | 3 ms | 5 ms |
+| New peak server RSS | 62.2 MiB | 70.8 MiB |
+| Dropped snapshots / socket errors | 0 / 0 | 0 / 0 |
 
-Rooms live in one server process. Online clients cannot submit car positions or lap times; this is not a full anti-cheat system (automated input, for example, is still possible). Car-to-car collisions and touch or gamepad controls are not implemented. Leaving the track or pausing the tab invalidates a timed lap. The v2 WebSocket endpoint is /ws?v=2; older clients must reload after the backend deploys. During a version mismatch, practice remains available offline while the client reconnects. Opponent geometry switches from detailed to economical at 95 m (75 m return threshold) and is culled beyond 260 m; network state and positional audio are independent of rendering.
+The 64-client test reduced outbound payload bandwidth by approximately 67%. A separate production two-client smoke test verified that server-computed movement was received by both clients. Local results do not guarantee production capacity or client GPU performance.
 
-The included Dockerfile and Render blueprint build the client before starting the server. Browser tests run with `npm run test:e2e` after installing Playwright browsers.
+## Graphics & audio
 
-## Licence
+The default cockpit camera is positioned just behind the modeled visor. The local helmet is hidden from the driver's own view; the halo, suspension, tyres and steering display remain visible. Set `?quality=high` for full PBR and shadows, or `?quality=low` for economical rendering on constrained devices. Resolution can adapt to frame rate. The AO is texture-based, not ray traced.
 
-Project code is MIT licensed. See [LICENSE](LICENSE) and [CREDITS.md](CREDITS.md) for library and audio licences. The engine recordings are CC0. This project has no affiliation with Formula 1, the FIA or F1 TV.
+Web Audio starts after the Enter Grid interaction. Engine pitch follows gear-dependent RPM and six-cylinder firing, supplemented with local recorded and synthesized sound layers. Up to four nearest cheering stands and six nearest opponents are spatialized; helmet filtering and a master compressor shape the mix. Press M to mute.
 
-[Three-client race recording](recordings/three-client-race.mp4)
+## Development & testing
 
-### Photographic race graphics
+```sh
+npm run build
+npm test
+npx playwright install
+npm run test:e2e
+npm run test:soak
+```
 
-The browser loads local CC0 asphalt, concrete and terrain PBR maps, a
-photographic HDR sky, a detailed open-wheel GLB and instanced pine meshes.
-Credits and source links are in [CREDITS.md](CREDITS.md). The high-quality
-cockpit camera is physically placed inside the model, with only the driver's
-helmet hidden from their own view. Low mode uses a smaller car mesh and
-simplified lighting; `?quality=high` forces the full renderer. In debug mode
-(`#debug`), `window.__realism` reports asset loading and failures. One circuit
-and the 8,503 animated spectators remain unchanged.
+The test suite covers physics, lap tracking, server-authoritative control validation, binary snapshots, prediction, reconnect, camera placement, LOD, sound and resource lifecycle. GitHub Actions runs tests and a socket soak plus Chromium, Firefox and WebKit browser tests.
 
-### Spatial racing audio
+Deployments: [GitHub Pages workflow](.github/workflows/pages.yml) builds the web client; [Render blueprint](render.yaml) and [Dockerfile](Dockerfile) build and run the Node service. All game assets are served locally with the application.
 
-The Web Audio mix starts on the Enter Grid gesture. Engine pitch is driven by
-gear-dependent RPM and a six-cylinder four-stroke firing model rather than a
-single speed loop. Throttle, gear cuts, tyre scrub, kerbs, runoff and wind are
-independent layers; four nearest cheering grandstands and six nearest opponents
-are distance-panned, and peer engines include Doppler shift. Cockpit mode has
-helmet-style filtering and a master compressor protects the mix. Press M to
-mute. Audio assets are served locally; see [CREDITS.md](CREDITS.md).
+## Known limitations
+
+- The driving model is arcade physics, not an engineering-grade racing simulator.
+- Car-to-car collisions, gamepad and touch controls are not yet implemented.
+- Server authority prevents fabricated vehicle state and lap claims, but is not comprehensive anti-cheat.
+- Rooms run in a single server process. Free hosting can cold-start; maximum sustained production capacity and full-room hardware-GPU performance are not established.
+- Older clients must reload after a protocol upgrade. Offline practice stays available while reconnecting.
+
+## Licensing
+
+The project code is [MIT](LICENSE). See [CREDITS.md](CREDITS.md) for third-party asset, model, texture and audio provenance and attribution. This is an independent, original racing game and is not affiliated with Formula 1, the FIA, or F1 TV.
