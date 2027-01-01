@@ -35,19 +35,19 @@ export class HUD {
     this._flashTimer = null;
   }
 
-  update(car, maxSpeedKmh) {
+  update(car, maxSpeedKmh, authoritative = null) {
     setText(this.el.speed, car.kmh);
     setText(this.el.gear, car.gear);
-    setText(this.el.lapCount, car.lap);
+    setText(this.el.lapCount, authoritative?.lap ?? car.lap);
     setText(
       this.el.lapTime,
-      car.race.active
-        ? car.race.valid
-          ? fmt(car.lapTime)
+      (authoritative?.active ?? car.race.active)
+        ? (authoritative?.valid ?? car.race.valid)
+          ? fmt(authoritative?.elapsed ?? car.lapTime)
           : 'INVALID LAP'
         : 'CROSS START LINE',
     );
-    setText(this.el.bestTime, fmt(car.bestLap));
+    setText(this.el.bestTime, fmt(authoritative ? authoritative.bestLap : car.bestLap));
 
     // Rev lights track speed as a proxy for revs.
     const ratio = Math.min(1, car.kmh / maxSpeedKmh);

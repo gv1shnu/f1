@@ -4,6 +4,9 @@ import * as THREE from 'three';
 import { Track } from './track.js';
 import { Car, createCarMesh, disposeCarMesh } from './car.js';
 import { Network } from './network.js';
+import { Prediction } from './prediction.js';
+import { PAUSE } from './wire.js';
+import { opponentDetail } from './opponent-lod.js';
 import { HUD } from './hud.js';
 import { GameAudio } from './audio.js';
 import { buildCockpit } from './cockpit.js';
@@ -183,6 +186,7 @@ const input = {
 // Network + remote cars
 // ---------------------------------------------------------------------------
 const net = new Network();
+const prediction = new Prediction(car, mask => net.sendInput(mask));
 const hud = new HUD();
 const audio = new GameAudio();
 if(location.hash==='#debug') window.__audio=audio;
@@ -225,12 +229,16 @@ function roundRect(ctx, x, y, w, h, r) {
 
 function addRemote(id, color, name, state) {
   if (remotes.has(id)) return;
-  const mesh = createCarMesh(color, lowPower);
+  const mesh = new THREE.Group();
+  const nearMesh = createCarMesh(color, lowPower);
+  const farMesh = lowPower ? nearMesh : createCarMesh(color, true);
+  mesh.add(nearMesh);
+  if (farMesh !== nearMesh) { mesh.add(farMesh); farMesh.visible = false; }
   const label = makeLabel(name || `P${id}`, color);
   mesh.add(label);
   scene.add(mesh);
   const r = {
-    mesh,
+    mesh, nearMesh, farMesh, detail: 'near',
     label,
     name: name || `P${id}`,
     color,
@@ -258,6 +266,7 @@ net
     localMesh.userData.realCar?.paint.forEach(m => m.color.set(color));
     cockpitPaint.color.set(color);
     selfState = null;
+    prediction.reset();
     car.startSession();
     net.setName(playerName);
   })
@@ -269,11 +278,16 @@ net
   })
   .on('disconnect', () => {
     selfState = null;
-    car.invalidateLap();
+    prediction.reset();
+    car.startSession();
     hud.flash('CONNECTION LOST — RECONNECTING', 2500);
   })
   .on('selfState', (state) => {
+    if (!state) return;
+    if (selfState && state.lap > selfState.lap)
+      hud.flash(state.lastLap === state.bestLap ? '⚡ FASTEST LAP' : 'LAP COMPLETE');
     selfState = state;
+    prediction.reconcile(state);
   })
   .on('peerJoin', (id, color, name, state) => addRemote(id, color, name, state))
   .on('peerState', (id, state, time, tick, received) => {
@@ -298,7 +312,9 @@ net
     r.label.material.map.dispose();
     r.label.material.dispose();
     r.mesh.remove(r.label);
-    disposeCarMesh(r.mesh);
+    disposeCarMesh(r.nearMesh);
+    if (r.farMesh !== r.nearMesh) disposeCarMesh(r.farMesh);
+    r.mesh.removeFromParent();
     audio.removePeer(id);
     remotes.delete(id);
   });
@@ -344,7 +360,8 @@ const clearInput = bindInput(window, {
     hud.flash(CAM[camMode].toUpperCase(), 700);
   },
   respawn: () => {
-    car.respawn();
+    if (net.connected) prediction.requestReset();
+    else car.respawn();
     hud.flash('↺ BACK ON TRACK', 1000);
   },
   mute: () => hud.flash(audio.toggleMute() ? '🔇 MUTED' : '🔊 SOUND ON', 900),
@@ -353,7 +370,10 @@ document.addEventListener('visibilitychange', () => {
   clearInput();
   stepper.reset();
   last = performance.now();
-  if (running) car.invalidateLap();
+  if (running) {
+    if (net.connected) net.sendInput(PAUSE);
+    else car.invalidateLap();
+  }
   if (audio.ctx) {
     if (document.hidden) audio.ctx.suspend().catch(()=>{});
     else audio.resume();
@@ -372,11 +392,11 @@ function updateGame() {
   last = now;
   if (!running || document.hidden) return;
   try {
-    if (elapsed > stepper.step * stepper.maxSteps) car.invalidateLap();
+    if (elapsed > stepper.step * stepper.maxSteps && !net.connected) car.invalidateLap();
     stepper.advance(elapsed, (dt) => {
-      const drive = car.update(dt, input);
-      offtrackEl.hidden = !drive.offTrack;
-      if (drive.respawned) hud.flash('↺ BACK ON TRACK', 1000);
+      const drive = net.connected ? prediction.step(input, dt) : car.update(dt, input);
+      if (drive) offtrackEl.hidden = !drive.offTrack;
+      if (drive?.respawned) hud.flash('↺ BACK ON TRACK', 1000);
     });
     // Interpolated network positions and physics-derived surface state drive audio
     // even if software rendering is throttled.
@@ -386,14 +406,14 @@ function updateGame() {
       ()=>[...remotes].flatMap(([id,r])=>{
         const p=r.buffer.sample(now);
         if(!p)return [];
-        const speed=p.v/3.6;
+        const speed=p.speed ?? p.v/3.6;
         return [{id,x:p.x,z:p.z,heading:p.h,speed,gear:speed<.3?'N':String(Math.min(8,1+Math.floor(p.v/42)))}];
       }),now); } catch (error) { audio.ready=false; console.warn('Audio disabled:',error); }
     if (now - lastHUD >= 50) {
-      hud.update(car, MAX_KMH);
+      hud.update(car, MAX_KMH, net.connected ? selfState : null);
       lastHUD = now;
     }
-    if (car.consumeNewLap() != null)
+    if (car.consumeNewLap() != null && !net.connected)
       hud.flash(
         car.lastLap === car.bestLap ? '⚡ FASTEST LAP' : 'LAP COMPLETE',
       );
@@ -418,7 +438,7 @@ function updateGame() {
       hud.updateLeaderboard(board, net.id || 0);
       lastBoard = now;
     }
-    net.sendState(() => car.netState(), now);
+
   } catch (err) {
     console.error(err);
     running = false;
@@ -491,9 +511,14 @@ function loop(now) {
       if (!state) continue;
       r.mesh.position.set(state.x, 0, state.z);
       r.mesh.rotation.y = state.h;
-      r.mesh.userData.frontWheels.forEach(
-        (w) => (w.rotation.y = state.s * 0.5),
-      );
+      const distance = Math.hypot(state.x-car.pos.x,state.z-car.pos.z);
+      r.detail = opponentDetail(distance,r.detail);
+      r.mesh.visible = r.detail !== 'hidden';
+      r.nearMesh.visible = r.detail === 'near' || r.farMesh === r.nearMesh;
+      if(r.farMesh !== r.nearMesh) r.farMesh.visible = r.detail === 'far';
+      r.label.visible = distance < 150;
+      const shown = r.detail === 'far' ? r.farMesh : r.nearMesh;
+      shown.userData.frontWheels.forEach(w => w.rotation.y = state.s * .5);
     }
     drawnPeerNames.clear();
     renderer.render(scene, camera);
@@ -513,6 +538,8 @@ function loop(now) {
           geometries: renderer.info.memory.geometries,
           textures: renderer.info.memory.textures,
           remotes: remotes.size,
+          opponentDetails: [...remotes.values()].reduce((n,r)=>(n[r.detail]=(n[r.detail]||0)+1,n),{}),
+          authoritative: net.connected && prediction.ready,
           renderScale,
           quality,
           spectators: track.spectatorCount,

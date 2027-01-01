@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
+import { VERSION } from '../../public/js/wire.js';
 import { createGameServer } from '../../server.js';
 async function start(port = 0) {
   const game = createGameServer();
@@ -121,18 +122,14 @@ test('GPU resources plateau after 100 join/rename/leave cycles', async ({
     await expect(page.locator('#diagnostics')).toContainText('geometries');
     const pose = await stats();
     async function cycle(i) {
-      bot = new WebSocket(url(game).replace('http', 'ws') + '/ws');
+      bot = new WebSocket(url(game).replace('http', 'ws') + '/ws?v=' + VERSION);
       await once(bot, 'open');
-      bot.send(
-        JSON.stringify({
-          type: 'state',
-          state: {
-            x: pose.x + Math.sin(pose.heading) * 12,
-            z: pose.z + Math.cos(pose.heading) * 12,
-            h: pose.heading, s: 0, v: 0, seq: 1, reset: 0,
-          },
-        }),
-      );
+      // Test fixture places the authoritative bot ahead of the camera;
+      // the actual network client cannot set positions.
+      const serverBot=[...game.wss.clients].find(ws=>ws.player.name!=='Soak');
+      serverBot.player.car.pos.set(pose.x + Math.sin(pose.heading)*12, 0, pose.z + Math.cos(pose.heading)*12);
+      serverBot.player.car.heading=pose.heading;
+      serverBot.player.car.trackIndex=serverBot.player.car.track.nearest(serverBot.player.car.pos).index;
       bot.send(JSON.stringify({ type: 'name', name: `First${i}` }));
       await expect(page.locator('#leaderboard')).toContainText(`First${i}`);
       // Do not let decoupled HUD updates bypass actual GPU rendering during churn.

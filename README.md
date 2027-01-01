@@ -38,7 +38,7 @@ Open http://localhost:3000 and select **Enter the grid**. Open another tab to jo
 
 ## How it works
 
-Three.js renders the circuit and cars. The browser runs local physics, and the Node server validates state and sends room snapshots over WebSockets. Cross the start line and complete the checkpoints in order to record a lap.
+Three.js renders the circuit and cars. Online, the browser sends sequenced keyboard controls, not coordinates. The Node server advances the shared 60 Hz physics in three fixed steps per 20 Hz network tick, tracks laps itself, and broadcasts compact binary room snapshots. The browser predicts its own driving and reconciles unacknowledged input against server snapshots; opponents are interpolated using a 100 ms buffer. Offline practice runs the same physics locally. Cross the start line and complete the checkpoints in order to record a lap.
 
 ## Graphics
 
@@ -46,11 +46,11 @@ The single circuit is unchanged for physics and lap timing. Its visuals use seed
 
 On software or constrained GPUs the game automatically selects economical rendering: simplified crowd and vehicle meshes, albedo-textured lighting, no real-time shadow pass, reduced resolution and frame submission frequency. The full PBR scene remains available on capable GPUs. Use `?quality=high` or `?quality=low` to override the selection. Both modes retain the same circuit, spectators, physics and 20 Hz multiplayer protocol; simulation and HUD/network updates are independent of rendering cadence.
 
-The AO is texture-based, not screen-space or ray-traced ambient occlusion. All graphics are generated from code rather than scanned materials or licensed CAD models.
+The AO is texture-based, not screen-space or ray-traced ambient occlusion. Procedural meshes and materials are combined with freely licensed scanned surfaces and car/environment models (see CREDITS.md).
 
 ## Known limits
 
-Rooms live in one server process. Collisions, server-owned competitive physics and touch or gamepad controls are not implemented. Leaving the track or pausing the tab invalidates a timed lap.
+Rooms live in one server process. Online clients cannot submit car positions or lap times; this is not a full anti-cheat system (automated input, for example, is still possible). Car-to-car collisions and touch or gamepad controls are not implemented. Leaving the track or pausing the tab invalidates a timed lap. The v2 WebSocket endpoint is /ws?v=2; older clients must reload after the backend deploys. During a version mismatch, practice remains available offline while the client reconnects. Opponent geometry switches from detailed to economical at 95 m (75 m return threshold) and is culled beyond 260 m; network state and positional audio are independent of rendering.
 
 The included Dockerfile and Render blueprint build the client before starting the server. Browser tests run with `npm run test:e2e` after installing Playwright browsers.
 

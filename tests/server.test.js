@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import http from 'node:http';
 import { WebSocket } from 'ws';
 import { createGameServer } from '../server.js';
+import { VERSION, decodeSnapshot } from '../public/js/wire.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function setup(t, opts = {}) {
   const game = createGameServer({
@@ -16,9 +17,9 @@ async function setup(t, opts = {}) {
   return { ...game, url: `http://127.0.0.1:${game.server.address().port}` };
 }
 async function client(game) {
-  const ws = new WebSocket(game.url.replace('http', 'ws') + '/ws');
+  const ws = new WebSocket(game.url.replace('http', 'ws') + '/ws?v=' + VERSION);
   ws.messages = [];
-  ws.on('message', (r) => ws.messages.push(JSON.parse(r)));
+  ws.on('message', (r,binary) => ws.messages.push(binary ? decodeSnapshot(r) : JSON.parse(r)));
   ws.on('error', () => {});
   await once(ws, 'open');
   await wait(() => ws.messages.find((m) => m.type === 'welcome'));
@@ -54,29 +55,26 @@ test('malformed URL returns 400 without crashing; assets boot locally', async (t
   );
   assert.equal((await fetch(g.url + '/healthz')).status, 200);
 });
-test('invalid state cannot kill server or reach peers; laps and names are sanitized', async (t) => {
-  const g = await setup(t),
-    a = await client(g),
-    b = await client(g);
-  for (const msg of [
-    'null',
-    '{',
-    '[]',
-    JSON.stringify({ type: 'state', state: { ...state, h: 1e20 } }),
-  ])
-    a.send(msg);
-  a.send(
-    JSON.stringify({ type: 'state', state: { ...state, lap: 999, name: 123 } }),
-  );
-  const snapshot = await wait(() =>
-    b.messages.find(
-      (m) => m.type === 'snapshot' && m.players.some((p) => p.state),
-    ),
-  );
-  assert.equal(snapshot.players.find((p) => p.state).state.lap, 1);
-  assert.ok(snapshot.players.every((p) => typeof p.name === 'string'));
-  assert.ok(g.metrics.invalid >= 4);
-  assert.equal((await fetch(g.url + '/healthz')).status, 200);
+test('server owns physics, rejects position/lap injection and bounds input bursts', async (t) => {
+  const g=await setup(t), a=await client(g), b=await client(g);
+  const id=a.messages[0].id;
+  const original=await wait(()=>b.messages.find(m=>m.type==='snapshot')?.players.find(p=>p.id===id)?.state);
+  for(const msg of ['null','{','[]',JSON.stringify({type:'state',state:{...state,x:999,lap:999}}), JSON.stringify({type:'input',seq:1,mask:999})]) a.send(msg);
+  for(let seq=1;seq<=10;seq++) a.send(JSON.stringify({type:'input',seq,mask:1, x:999,lap:999}));
+  const moved=await wait(()=>b.messages.filter(m=>m.type==='snapshot').at(-1)?.players.find(p=>p.id===id)?.state?.speed>0 && b.messages.filter(m=>m.type==='snapshot').at(-1).players.find(p=>p.id===id).state);
+  assert.equal(moved.lap,1);
+  assert.ok(Math.hypot(moved.x-original.x,moved.z-original.z)<5);
+  assert.ok(moved.speed < 6, 'burst cannot simulate extra time');
+  assert.ok(g.metrics.invalid>=5);
+  assert.equal((await fetch(g.url+'/healthz')).status,200);
+});
+test('old protocol cannot join authoritative rooms', async (t)=>{
+  const g=await setup(t);
+  const ws=new WebSocket(g.url.replace('http','ws')+'/ws');
+  ws.on('error',()=>{});
+  const [,res]=await once(ws,'unexpected-response');
+  assert.equal(res.statusCode,426);
+  res.resume(); ws.terminate();
 });
 test('rooms isolate players, capacity is bounded, departures clear empty rooms', async (t) => {
   const g = await setup(t, { roomCapacity: 2 }),
@@ -106,7 +104,7 @@ test('oversized frames and flooding disconnect only offending clients', async (t
 });
 test('heartbeat terminates silent sockets', async (t) => {
   const g = await setup(t, { heartbeatMs: 30 });
-  const a = new WebSocket(g.url.replace('http', 'ws') + '/ws', {
+  const a = new WebSocket(g.url.replace('http', 'ws') + '/ws?v=' + VERSION, {
     autoPong: false,
   });
   a.on('error', () => {});

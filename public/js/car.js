@@ -168,6 +168,23 @@ export class Car {
     this.invalidateLap();
   }
 
+  // Authoritative state: only server physics produces these values.
+  authoritativeState(seq) {
+    return { ...this.netState(), seq, speed: this.speed, lap: this.lap,
+      progress: this.progress, active: this.race.active, valid: this.race.valid,
+      elapsed: this.lapTime, bestLap: this.bestLap, lastLap: this.lastLap };
+  }
+  restorePose(state) {
+    this.pos.set(state.x, 0, state.z);
+    this.heading = state.h;
+    this.speed = state.speed;
+    this.steer = state.s;
+    this.resetSequence = state.reset;
+    const near = this.track.nearest(this.pos, this.trackIndex);
+    this.trackIndex = near.index;
+    this.surfaceOffset = near.offset;
+  }
+
   // Serialisable state for the network.
   netState() {
     return {

@@ -2,6 +2,7 @@
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
+import { VERSION, decodeSnapshot } from '../public/js/wire.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const count = Number(process.env.CLIENTS || 60),
   duration = Number(process.env.DURATION_SECONDS || 120),
@@ -22,13 +23,14 @@ let ticks = 0,
 try {
   await once(server.stdout, 'data');
   for (let i = 0; i < count; i++) {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?v=${VERSION}`);
     ws.seq = 0;
     ws.player = i;
     clients.push(ws);
     ws.on('error', () => errors++);
-    ws.on('message', (raw) => {
-      const m = JSON.parse(raw);
+    ws.on('message', (raw, binary) => {
+      const m = binary ? decodeSnapshot(raw) : JSON.parse(raw);
+      if (!m) { errors++; return; }
       if (m.type === 'snapshot') {
         snapshots++;
         bytes += raw.length;
@@ -45,16 +47,7 @@ try {
       if (ws.readyState === 1)
         ws.send(
           JSON.stringify({
-            type: 'state',
-            state: {
-              x: 0,
-              z: -30 + Math.sin(ticks / 30),
-              h: Math.PI,
-              s: 0,
-              v: 2,
-              seq: ws.seq++,
-              reset: 0,
-            },
+            type: 'input', seq: ws.seq++, mask: ticks % 200 < 100 ? 1 : 0,
           }),
         );
   }, 50);
@@ -92,7 +85,7 @@ try {
     maxBufferedBytes: Math.max(...health.map((h) => h.bufferedBytes)),
   };
   console.log(JSON.stringify(summary, null, 2));
-  if (errors || maxRoom > 16 || health.at(-1).clients !== count)
+  if (errors || maxRoom > 16 || health.at(-1).clients !== count || health.at(-1).invalid || health.at(-1).droppedSnapshots || snapshots < count * duration * 17)
     process.exitCode = 1;
 } finally {
   for (const ws of clients) ws.terminate();

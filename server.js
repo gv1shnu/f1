@@ -11,11 +11,10 @@ import {
   ROOM_CAPACITY,
   isRecord,
   cleanName,
-  validState,
-  wireState,
 } from './public/js/protocol.js';
-import { Circuit, TRACK_HALF_WIDTH } from './public/js/circuit.js';
-import { LapTracker } from './public/js/race.js';
+import { Circuit } from './public/js/circuit.js';
+import { Car } from './public/js/car.js';
+import { VERSION, COMMAND_STEPS, validCommand, inputFromMask, RESET, PAUSE, encodeSnapshot } from './public/js/wire.js';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -87,6 +86,7 @@ export function createGameServer({
       res.end(
         JSON.stringify({
           ok: true,
+          protocol: VERSION,
           clients: wss.clients.size,
           rooms: rooms.size,
           ...metrics,
@@ -156,6 +156,10 @@ export function createGameServer({
       );
       return;
     }
+    if (url.searchParams.get('v') !== String(VERSION)) {
+      socket.end('HTTP/1.1 426 Upgrade Required\r\nConnection: close\r\n\r\n');
+      return;
+    }
     wss.handleUpgrade(req, socket, head, (ws) =>
       wss.emit('connection', ws, req),
     );
@@ -165,7 +169,7 @@ export function createGameServer({
     ws.send(payload, (err) => {
       if (err) ws.terminate();
     });
-    metrics.bytes += Buffer.byteLength(payload);
+    metrics.bytes += typeof payload === 'string' ? Buffer.byteLength(payload) : payload.byteLength;
   }
   const peer = (p) => ({
     id: p.id,
@@ -179,17 +183,17 @@ export function createGameServer({
       room = { id: nextRoom++, players: new Map(), sockets: new Set() };
       rooms.set(room.id, room);
     }
+    const used = new Set([...room.players.values()].map(p=>p.slot));
+    let slot=0; while(used.has(slot)) slot++;
     const id = nextId++,
       player = {
         id,
         color: COLORS[(id - 1) % COLORS.length],
         name: `Driver${id}`,
-        state: null,
-        sequence: -1,
-        received: 0,
-        race: null,
-        index: null,
+        car: new Car(circuit, slot),
+        slot, queue: [], sequence: -1, ack: -1, lastMask: 0, missed: 0,
       };
+    player.state=player.car.authoritativeState(-1);
     room.players.set(id, player);
     room.sockets.add(ws);
     ws.player = player;
@@ -202,6 +206,7 @@ export function createGameServer({
       ws,
       JSON.stringify({
         type: 'welcome',
+        version: VERSION,
         id,
         color: player.color,
         room: room.id,
@@ -242,45 +247,15 @@ export function createGameServer({
         else metrics.invalid++;
         return;
       }
-      if (
-        msg.type !== 'state' ||
-        !validState(msg.state) ||
-        msg.state.seq <= player.sequence
-      ) {
+      if (!validCommand(msg) || msg.seq <= player.sequence) {
         metrics.invalid++;
         return;
       }
-      const state = wireState(msg.state),
-        near = circuit.nearest(state, player.index),
-        previous = player.state;
-      const elapsed = player.received ? (now - player.received) / 1000 : 0;
-      const jump =
-        previous &&
-        Math.hypot(state.x - previous.x, state.z - previous.z) >
-          92 * elapsed + 5;
-      if (!player.race)
-        player.race = new LapTracker(circuit.samples, near.index);
-      if (jump || elapsed > 0.5 || previous?.reset !== state.reset)
-        player.race.resetAt(near.index);
-      const forward = previous
-        ? (state.x - previous.x) * near.tangent.x +
-            (state.z - previous.z) * near.tangent.z >
-          0
-        : false;
-      player.race.update(
-        near.index,
-        Math.min(elapsed, 0.25),
-        near.distance <= TRACK_HALF_WIDTH,
-        forward,
-      );
-      player.state = {
-        ...state,
-        lap: player.race.lap,
-        progress: player.race.progress,
-      };
-      player.sequence = state.seq;
-      player.received = now;
-      player.index = near.index;
+      player.sequence = msg.seq;
+      // Bound queue and process at most one command per server tick. A burst
+      // cannot buy extra simulation time. Keep most recent controls.
+      if (player.queue.length >= 8) player.queue.shift();
+      player.queue.push({seq: msg.seq, mask: msg.mask});
     });
     ws.on('close', () => {
       room.sockets.delete(ws);
@@ -292,12 +267,18 @@ export function createGameServer({
     tick++;
     const now = Date.now();
     for (const room of rooms.values()) {
-      const payload = JSON.stringify({
-        type: 'snapshot',
-        tick,
-        time: now,
-        players: [...room.players.values()].map(peer),
-      });
+      for (const p of room.players.values()) {
+        const command = p.queue.shift();
+        if (command) { p.ack = command.seq; p.lastMask = command.mask & 31; p.missed=0; }
+        else p.missed++;
+        const mask = command?.mask ?? (p.missed<=3 ? p.lastMask : 0);
+        if (mask & RESET) p.car.respawn();
+        if (mask & PAUSE) p.car.invalidateLap();
+        const controls = inputFromMask(mask);
+        for (let i=0; i<COMMAND_STEPS; i++) p.car.update(1/60, controls);
+        p.state = p.car.authoritativeState(p.ack);
+      }
+      const payload = encodeSnapshot(tick, now, [...room.players.values()].map(peer));
       for (const ws of room.sockets) {
         if (ws.readyState !== 1) continue;
         if (ws.bufferedAmount > maxBuffered) {

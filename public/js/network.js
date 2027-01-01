@@ -3,9 +3,8 @@ import {
   MAX_BUFFERED,
   isRecord,
   cleanName,
-  validState,
-  validPeer,
 } from './protocol.js';
+import { VERSION, validCommand, decodeSnapshot } from './wire.js';
 // Filled in by the build; empty means the server that served this page.
 const GAME_SERVER =
   typeof __GAME_SERVER__ === 'undefined' ? '' : __GAME_SERVER__;
@@ -44,9 +43,10 @@ export class Network {
     clearTimeout(this._timer);
     this._emit('status', this._attempt ? 'Reconnecting…' : 'Connecting…');
     const ws = new WebSocket(
-      `${GAME_SERVER || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`}/ws`,
+      `${GAME_SERVER || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`}/ws?v=${VERSION}`,
     );
     this.ws = ws;
+    ws.binaryType = 'arraybuffer';
     this._lastReceive = performance.now();
     clearInterval(this._watchdog);
     this._watchdog = setInterval(() => {
@@ -56,12 +56,13 @@ export class Network {
       if (this.ws !== ws) return;
       let msg;
       try {
-        msg = JSON.parse(ev.data);
+        msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : decodeSnapshot(ev.data);
       } catch {
         return;
       }
       if (!isRecord(msg)) return;
       if (msg.type === 'welcome') {
+        if (msg.version !== VERSION) { ws.close(); return; }
         if (
           !Number.isSafeInteger(msg.id) ||
           msg.id < 1 ||
@@ -89,7 +90,7 @@ export class Network {
           !Number.isFinite(msg.time) ||
           !Array.isArray(msg.players) ||
           msg.players.length > 32 ||
-          !msg.players.every(validPeer)
+          typeof ev.data === 'string'
         )
           return;
         if (new Set(msg.players.map((p) => p.id)).size !== msg.players.length)
@@ -153,18 +154,11 @@ export class Network {
     if (this.connected && this.ws?.readyState === 1)
       this.ws.send(JSON.stringify({ type: 'name', name: this.name }));
   }
-  sendState(makeState, now) {
-    if (
-      !this.connected ||
-      this.ws?.readyState !== 1 ||
-      now - this._lastSend < TICK_MS ||
-      this.ws.bufferedAmount > MAX_BUFFERED
-    )
-      return false;
-    const state = { ...makeState(), seq: this._seq++ };
-    if (!validState(state)) return false;
-    this._lastSend = now;
-    this.ws.send(JSON.stringify({ type: 'state', state }));
-    return true;
+  sendInput(mask) {
+    if (!this.connected || this.ws?.readyState !== 1 || this.ws.bufferedAmount > MAX_BUFFERED) return null;
+    const msg = { type: 'input', seq: this._seq++, mask };
+    if (!validCommand(msg)) return null;
+    this.ws.send(JSON.stringify(msg));
+    return msg.seq;
   }
 }
