@@ -5,6 +5,7 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { economyMaterial } from './graphics.js';
+import { eyeFromVisor } from './camera.js';
 
 const root = 'assets/realism/';
 export const assetState = { car: false, trees: false, sky: false, failed: [] };
@@ -37,12 +38,14 @@ export async function loadDriver(loader, mesh, lowPower) {
     const fallbackParts = [...mesh.children];
     const hidden = [], paint = [];
     let screen;
+    const visorBounds = new THREE.Box3();
     scene.updateMatrixWorld(true);
     scene.traverse(o => {
       if (!o.isMesh) return;
       const name = o.material.name || '';
       if (name === 'display') screen = o;
       const bounds = new THREE.Box3().setFromObject(o);
+      if (name.startsWith('visor')) visorBounds.union(bounds);
       if (name.startsWith('helmet') || name.startsWith('visor') ||
           (name === 'paint_accent_body' && bounds.max.x - bounds.min.x < .4)) hidden.push(o);
       if (name.startsWith('paint_primary')) {
@@ -60,7 +63,7 @@ export async function loadDriver(loader, mesh, lowPower) {
     });
     const front = ['wheel_FL','wheel_FR'].map(n => scene.getObjectByName(n)).filter(Boolean);
     const steering = scene.getObjectByName('steering_wheel');
-    mesh.userData.realCar = { scene, hidden, paint, front, steering, wheelYaw: front.map(w => w.rotation.y), steerZ: steering?.rotation.z || 0, screen };
+    mesh.userData.realCar = { scene, hidden, paint, front, steering, eye: eyeFromVisor(visorBounds), wheelYaw: front.map(w => w.rotation.y), steerZ: steering?.rotation.z || 0, screen };
     fallbackParts.forEach(o => o.visible = false);
     mesh.add(scene);
     assetState.car = true;

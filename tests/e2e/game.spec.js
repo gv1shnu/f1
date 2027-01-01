@@ -43,6 +43,16 @@ test('boot, names, driving, cameras, respawn, join/leave, disconnect and reconne
     }).toBeGreaterThan(5000);
     // Validate real assets are decoded, not just a working procedural fallback.
     await expect.poll(() => page.evaluate(() => window.__realism?.assetState.car), { timeout: 30000 }).toBe(true);
+    // The actual loaded car must place the camera inside its modeled helmet.
+    await expect.poll(async () => {
+      try {
+        const d = JSON.parse(await page.locator('#diagnostics').textContent());
+        return d.mode === 'cockpit' && d.eye && d.eye.y > .78 && d.eye.y < .86 &&
+          d.eye.z > .32 && d.eye.z < .42 &&
+          Math.abs(d.camera.y - d.eye.y) < .008 &&
+          Math.abs(Math.hypot(d.camera.x - d.x, d.camera.z - d.z) - d.eye.z) < .01;
+      } catch { return false; }
+    }, { timeout: 30000 }).toBe(true);
     await expect.poll(() => page.evaluate(() => window.__realism?.surfaceStatus.loaded), { timeout: 30000 }).toBe(9);
     await expect.poll(() => page.evaluate(() => window.__realism?.assetState.sky), { timeout: 30000 }).toBe(true);
     await expect.poll(() => page.evaluate(() => window.__realism?.assetState.trees), { timeout: 30000 }).toBe(true);

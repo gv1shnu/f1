@@ -8,6 +8,7 @@ import { HUD } from './hud.js';
 import { GameAudio } from './audio.js';
 import { buildCockpit } from './cockpit.js';
 import { chooseQuality, renderInterval } from './graphics.js';
+import { cockpitPose } from './camera.js';
 
 import { createRealismLoader, loadDriver, loadSky, loadTrees, assetState } from './realism.js';
 import { surfaceStatus } from './surfaces.js';
@@ -148,9 +149,9 @@ function updateCamera() {
     const vibration = Math.min(1, Math.abs(car.speed) / 92);
     const bump = Math.sin(performance.now() * .038) * .007 * vibration;
     const real = localMesh.userData.realCar;
-    const eye = real ? .93 : 1.08, offset = real ? .23 : -.1;
-    camera.position.set(car.pos.x + s * offset, eye + bump, car.pos.z + c * offset);
-    camera.lookAt(car.pos.x + s * 20, eye - (real ? 1.35 : .18) + bump, car.pos.z + c * 20);
+    const pose = cockpitPose(car, real?.eye, bump);
+    camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+    camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
     camera.rotateZ(car.steer * .018 * vibration);
     cockpit.visible = !real;
     localMesh.visible = !!real;
@@ -519,6 +520,8 @@ function loop(now) {
           x: car.pos.x,
           z: car.pos.z,
           heading: car.heading,
+          eye: camMode === 0 ? localMesh.userData.realCar?.eye ?? null : null,
+          camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
           connected: net.connected,
           audioReady: audio.ready,
         });
